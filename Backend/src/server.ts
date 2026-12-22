@@ -2,10 +2,32 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPrisma } from './lib/database.js';
 
-const { port, baseUrl, databaseUrl } = loadConfig();
-const app = createApp({ prisma: createPrisma(databaseUrl), baseUrl });
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-app.listen(port, (err) => {
+const { port, baseUrl, databaseUrl } = loadConfig();
+const prisma = createPrisma(databaseUrl);
+const app = createApp({ prisma, baseUrl });
+
+const server = app.listen(port, (err) => {
   if (err) throw err; // ex.: porta em uso
   console.log(`Servidor rodando em ${baseUrl} (porta ${port})`);
 });
+
+// Para de aceitar conexões, termina as requisições em andamento e só então fecha o banco.
+function shutdown(signal: string) {
+  console.log(`${signal} recebido, encerrando...`);
+
+  // Se algo ficar preso, encerra assim mesmo. O unref evita que o timer segure o processo.
+  setTimeout(() => {
+    console.error('Encerramento forçado: ainda havia requisições em andamento.');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS).unref();
+
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
+  });
+}
+
+process.once('SIGTERM', shutdown); // enviado pelo Docker e pelas plataformas de deploy
+process.once('SIGINT', shutdown); // Ctrl + C

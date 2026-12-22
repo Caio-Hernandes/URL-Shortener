@@ -23,6 +23,8 @@ Testes (sobem um PostgreSQL descartável, o Docker precisa estar aberto): `npm t
 | GET | `/:code` | 302 para a URL original |
 | GET | `/api/health` | 200 se o processo está no ar |
 
+Se o banco estiver indisponível, as rotas de link respondem 503 com `Retry-After`.
+
 ## Arquitetura
 
 Monólito modular: cada domínio fica em uma pasta de `Backend/src/modules/`, com suas rotas, controller, service e repository.
@@ -94,3 +96,17 @@ A busca e o `nextval` da sequence são feitos em uma única consulta, que devolv
 | Abrir um link | 1 | 1 | 1 |
 
 O custo é um SQL escrito à mão no repository, porque o Prisma não expressa essa consulta.
+
+## V3: concorrência
+
+A corrida na criação foi resolvida na V2. Para achar o que faltava, o sistema foi estressado com duas instâncias no mesmo banco, rajadas de até 2000 envios simultâneos e falhas do PostgreSQL. Nenhum código ou URL se repetiu. Os problemas apareceram nas falhas:
+
+| Problema | Solução | Trade-off |
+|---|---|---|
+| Com o banco congelado, as requisições ficavam mais de 20 s sem resposta | Limites de tempo: 3 s para obter conexão, 2 s por consulta no PostgreSQL e 3 s no driver | Em sobrecarga extrema, parte dos envios é recusada em vez de esperar |
+| Falha do banco saía como erro 500 | 503 com `Retry-After` | A lista de erros reconhecidos depende das versões do Prisma e do `pg` |
+| Reiniciar o servidor derrubava requisições em andamento | Em `SIGTERM`, para de aceitar conexões, termina as atuais e fecha o banco (até 10 s) | O encerramento pode demorar alguns segundos |
+
+**Repetir é sempre seguro.** Um insert pode ter sido salvo mesmo que o cliente tenha recebido 503. Como a criação é idempotente, a nova tentativa devolve o mesmo link em vez de duplicar.
+
+Os testes cobrem duas instâncias com pools separados, tabela travada e banco fora do ar.

@@ -1,32 +1,25 @@
-import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { PostgreSqlContainer } from '@testcontainers/postgresql';
-import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPrisma } from '../src/lib/database.js';
+import { startDatabase } from './helpers/database.js';
 
 const baseUrl = 'http://curto.test';
-let container: StartedPostgreSqlContainer;
+let database: Awaited<ReturnType<typeof startDatabase>>;
 let prisma: PrismaClient;
 let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
-  container = await new PostgreSqlContainer('postgres:18-alpine').start();
-  const databaseUrl = container.getConnectionUri();
-  // Aplica as migrations reais, as mesmas do deploy.
-  execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], {
-    env: { ...process.env, DATABASE_URL: databaseUrl },
-  });
-  prisma = createPrisma(databaseUrl);
+  database = await startDatabase();
+  prisma = createPrisma(database.url);
   app = createApp({ prisma, baseUrl });
 }, 60_000);
 
 afterAll(async () => {
   await prisma?.$disconnect();
-  await container?.stop();
+  await database?.stop();
 });
 
 beforeEach(async () => {
