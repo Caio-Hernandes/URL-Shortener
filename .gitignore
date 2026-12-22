@@ -1,0 +1,24 @@
+@"
+# Dependências
+node_modules/
+
+# Build
+dist/
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Logs e testes
+*.log
+coverage/
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Notas locais do Claude
+CLAUDE.md
+"@ | Set-Content -Encoding utf8 .gitignore
