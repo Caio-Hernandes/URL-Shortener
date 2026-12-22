@@ -14,7 +14,7 @@ let instances: ReturnType<typeof createInstance>[];
 const createInstance = (databaseUrl: string, redisUrl: string, createLimit = 10_000) => {
   const prisma = createPrisma(databaseUrl);
   const redis: Redis = createRedis(redisUrl);
-  const app = createApp({ prisma, redis, baseUrl, createLimit });
+  const app = createApp({ prisma, redis, baseUrl, createLimit, recordAccess: () => {} });
   const close = async () => {
     if (redis.isOpen) redis.destroy();
     await prisma.$disconnect();

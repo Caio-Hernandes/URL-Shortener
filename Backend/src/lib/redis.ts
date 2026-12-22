@@ -1,7 +1,9 @@
 import { createClient } from 'redis';
+import { createThrottledLog } from './throttled-log.js';
 
 const TIMEOUT_MS = 200;
-const LOG_INTERVAL_MS = 10_000;
+
+const logFailure = createThrottledLog('Redis indisponível, seguindo sem ele:');
 
 export function createRedis(url: string) {
   const client = createClient({
@@ -11,7 +13,7 @@ export function createRedis(url: string) {
     commandsQueueMaxLength: 5000,
     socket: { connectTimeout: 2000 },
   });
-  client.on('error', (err) => logFailure(err)); // sem listener, o erro derrubaria o processo
+  client.on('error', logFailure); // sem listener, o erro derrubaria o processo
 
   // Não esperamos a conexão: o servidor sobe mesmo sem Redis, e o cliente reconecta sozinho.
   client.connect().catch(logFailure);
@@ -38,12 +40,4 @@ export async function redisOrNull<T>(operation: Promise<T>): Promise<T | null> {
   } finally {
     clearTimeout(timer);
   }
-}
-
-// Com o Redis fora, toda requisição falharia aqui: no máximo um log a cada 10 s.
-let lastLogAt = -Infinity;
-function logFailure(err: unknown) {
-  if (performance.now() - lastLogAt < LOG_INTERVAL_MS) return;
-  lastLogAt = performance.now();
-  console.error('Redis indisponível, seguindo sem ele:', err instanceof Error ? err.message || err : err);
 }

@@ -7,15 +7,16 @@ Encurtador de URLs pequeno em funcionalidades, que evolui por versões para enfr
 Requisitos: Node.js 24 e Docker.
 
 ```sh
-docker compose up -d --wait   # PostgreSQL (5433) e Redis (6380)
+docker compose up -d --wait   # PostgreSQL (5433), Redis (6380) e RabbitMQ (5673)
 cd Backend
 npm install
 cp .env.example .env
 npm run migrate:deploy
-npm run dev
+npm run dev          # servidor
+npm run dev:worker   # worker de analytics, em outro terminal
 ```
 
-Testes (sobem PostgreSQL e Redis descartáveis, o Docker precisa estar aberto): `npm test`.
+Testes (sobem PostgreSQL, Redis e RabbitMQ descartáveis, o Docker precisa estar aberto): `npm test`.
 
 | Método | Rota | Resposta |
 |---|---|---|
@@ -148,3 +149,37 @@ INSERT INTO urls SELECT 'b' || g, 'https://example.com/pagina/' || g FROM genera
 ```sh
 k6 run -e BASE_URL=http://localhost:3000 Backend/tests/benchmarks/redirect.js
 ```
+
+## V5: mensageria e analytics (parte 1)
+
+Cada abertura de link precisa ser contada, mas gravar no banco durante o redirecionamento desfaria o ganho do cache.
+
+```
+GET /:code → responde 302 → evento → RabbitMQ → worker → PostgreSQL
+```
+
+O servidor responde primeiro e registra o acesso depois. Um worker, em processo separado, grava em lotes. Se o analytics parar, os links continuam abrindo.
+
+| Problema | Solução | Trade-off |
+|---|---|---|
+| O RabbitMQ pode entregar a mesma mensagem duas vezes | Cada evento tem um ID único, e só eventos realmente inseridos entram na soma do dia | A tabela de eventos cresce sem limite; falta definir por quanto tempo guardar |
+| Gravar evento por evento | Lotes de cerca de 500 eventos em um único comando SQL | O total aparece com até alguns instantes de atraso |
+| Queda do worker | A mensagem só é confirmada depois de gravada | Pode haver reentrega, que o ID resolve |
+| Queda do banco | O worker espera e tenta de novo; os eventos ficam na fila | A fila cresce enquanto isso |
+| Queda do RabbitMQ | O servidor guarda até 50 mil eventos na memória e reenvia | Acima disso, ou se o servidor cair junto, eventos se perdem |
+| Mensagem malformada | Vai para a fila `access-events.failed` | Precisa ser analisada manualmente |
+
+**Privacidade:** o IP não é registrado. Do endereço de origem, só o domínio é guardado; do user-agent, só o tipo (desktop, mobile, bot ou desconhecido).
+
+### Os eventos em grupos
+
+A primeira versão enviava uma mensagem por acesso, e o benchmark mostrou dois problemas: a abertura ficou cerca de 33% mais lenta, e reiniciar o RabbitMQ sob carga perdeu 20.826 de 176.509 eventos. Agora o servidor envia grupos de até 100 eventos (ou a cada 50 ms) e reenvia o que não foi confirmado.
+
+| Requisições por segundo | V4 | V5 | Diferença |
+|---|---|---|---|
+| Uma mensagem por acesso | 8.049 e 9.693 | 5.735 e 6.204 | -33% |
+| Em grupos (atual) | 8.731 e 9.022 | 6.737 e 7.971 | -17% |
+
+Com os grupos, a latência p95 foi de 8,9 ms na V4 e de 9,9 a 12,2 ms na V5. Mesmas condições do benchmark da V4, com 8 s por rodada.
+
+Contagem final, incluindo uma rodada em que o worker foi morto à força e o RabbitMQ reiniciado durante a carga: **215.090 links abertos, 215.090 contados**.

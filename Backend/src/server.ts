@@ -1,21 +1,31 @@
 import { createApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadServerConfig } from './config.js';
 import { createPrisma } from './lib/database.js';
+import { createRabbit } from './lib/rabbitmq.js';
 import { createRedis } from './lib/redis.js';
+import { createAccessPublisher } from './modules/analytics/access-publisher.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const { port, baseUrl, databaseUrl, redisUrl, createLimit } = loadConfig();
+const { port, baseUrl, databaseUrl, redisUrl, rabbitUrl, createLimit } = loadServerConfig();
 const prisma = createPrisma(databaseUrl);
 const redis = createRedis(redisUrl);
-const app = createApp({ prisma, redis, baseUrl, createLimit });
+const rabbit = createRabbit(rabbitUrl);
+const publisher = createAccessPublisher(rabbit);
+const app = createApp({
+  prisma,
+  redis,
+  baseUrl,
+  createLimit,
+  recordAccess: publisher.recordAccess,
+});
 
 const server = app.listen(port, (err) => {
   if (err) throw err; // ex.: porta em uso
   console.log(`Servidor rodando em ${baseUrl} (porta ${port})`);
 });
 
-// Para de aceitar conexões, termina as requisições em andamento e só então fecha banco e Redis.
+// Para de aceitar conexões, termina as requisições em andamento e só então fecha o resto.
 function shutdown(signal: string) {
   console.log(`${signal} recebido, encerrando...`);
 
@@ -26,6 +36,8 @@ function shutdown(signal: string) {
   }, SHUTDOWN_TIMEOUT_MS).unref();
 
   server.close(async () => {
+    await publisher.stop(); // eventos das últimas aberturas
+    await rabbit.close();
     if (redis.isOpen) redis.destroy();
     await prisma.$disconnect();
     process.exit(0);

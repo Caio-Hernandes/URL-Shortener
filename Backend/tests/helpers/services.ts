@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { RabbitMQContainer } from '@testcontainers/rabbitmq';
 import { RedisContainer } from '@testcontainers/redis';
 
 /** Sobe um PostgreSQL descartável com as migrations reais, as mesmas do deploy. */
@@ -16,4 +17,9 @@ export async function startDatabase() {
 export async function startRedis() {
   const container = await new RedisContainer('redis:8-alpine').start();
   return { url: container.getConnectionUrl(), stop: () => container.stop() };
+}
+
+export async function startRabbit() {
+  const container = await new RabbitMQContainer('rabbitmq:4-management-alpine').start();
+  return { url: container.getAmqpUrl(), stop: () => container.stop() };
 }

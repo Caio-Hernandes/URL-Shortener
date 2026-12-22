@@ -15,3 +15,24 @@ model Url {
 
   @@map("urls")
 }
+
+/// Um registro por abertura de link. A chave vem do evento: é ela que barra duplicatas.
+model AccessEvent {
+  id          String   @id @db.Uuid
+  code        String
+  accessedAt  DateTime @map("accessed_at") @db.Timestamptz(3)
+  refererHost String?  @map("referer_host")
+  device      String
+
+  @@map("access_events")
+}
+
+/// Total de aberturas por link e por dia (horário de Brasília). É daqui que o analytics lê.
+model AccessDaily {
+  code  String
+  date  DateTime @db.Date
+  count Int
+
+  @@id([code, date])
+  @@map("access_daily")
+}

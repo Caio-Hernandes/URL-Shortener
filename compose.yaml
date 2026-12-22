@@ -1,4 +1,4 @@
-# PostgreSQL e Redis de desenvolvimento. Credenciais só para uso local.
+# PostgreSQL, Redis e RabbitMQ de desenvolvimento. Credenciais só para uso local.
 services:
   postgres:
     image: postgres:18-alpine
@@ -26,5 +26,23 @@ services:
       interval: 2s
       retries: 15
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq # os dados ficam ligados a este nome; sem ele, recriar o contêiner os perderia
+    environment:
+      RABBITMQ_DEFAULT_USER: shortener
+      RABBITMQ_DEFAULT_PASS: shortener
+    ports:
+      - '127.0.0.1:5673:5672'
+      - '127.0.0.1:15673:15672' # painel: http://localhost:15673
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 5s
+      timeout: 10s
+      retries: 15
+
 volumes:
+  rabbitmq_data:
   postgres_data:

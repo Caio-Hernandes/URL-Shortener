@@ -9,6 +9,7 @@ import type { Redis } from '../src/lib/redis.js';
 import { startDatabase, startRedis } from './helpers/services.js';
 
 const baseUrl = 'http://curto.test';
+const recordAccess = vi.fn();
 let database: Awaited<ReturnType<typeof startDatabase>>;
 let redisServer: Awaited<ReturnType<typeof startRedis>>;
 let prisma: PrismaClient;
@@ -20,7 +21,7 @@ beforeAll(async () => {
   prisma = createPrisma(database.url);
   redis = createRedis(redisServer.url);
   await vi.waitUntil(() => redis.isReady);
-  app = createApp({ prisma, redis, baseUrl, createLimit: 10_000 });
+  app = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess });
 }, 60_000);
 
 afterAll(async () => {
@@ -30,6 +31,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  recordAccess.mockClear();
   await prisma.$executeRaw`TRUNCATE urls`;
 });
 
@@ -104,9 +106,31 @@ describe('GET /:code', () => {
 
   it('continua funcionando depois de recriar a aplicação', async () => {
     const { body } = await shorten('https://example.com/persistente');
-    const restarted = createApp({ prisma, redis, baseUrl, createLimit: 10_000 });
+    const restarted = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess });
     const res = await request(restarted).get(`/${body.code}`);
     expect(res.headers.location).toBe('https://example.com/persistente');
+  });
+});
+
+describe('registro de acessos', () => {
+  it('registra cada abertura, inclusive as que vêm do cache', async () => {
+    const { body } = await shorten('https://example.com/acesso');
+    for (let i = 0; i < 2; i++) {
+      await request(app).get(`/${body.code}`).set('Referer', 'https://a.com/b').set('User-Agent', 'x');
+    }
+    expect(recordAccess).toHaveBeenCalledTimes(2);
+    expect(recordAccess).toHaveBeenLastCalledWith({
+      code: body.code,
+      referer: 'https://a.com/b',
+      userAgent: 'x',
+    });
+  });
+
+  it('não registra 404 nem HEAD', async () => {
+    const { body } = await shorten('https://example.com/acesso');
+    await request(app).get('/naoexiste');
+    await request(app).head(`/${body.code}`);
+    expect(recordAccess).not.toHaveBeenCalled();
   });
 });
 

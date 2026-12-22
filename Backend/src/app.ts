@@ -4,6 +4,7 @@ import { errorHandler } from './error-handler.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { createRateLimiter } from './lib/rate-limiter.js';
 import type { Redis } from './lib/redis.js';
+import type { RecordAccess } from './modules/analytics/access-event.js';
 import { createUrlCache } from './modules/url/url-cache.js';
 import { createUrlController } from './modules/url/url-controller.js';
 import { createUrlRepository } from './modules/url/url-repository.js';
@@ -16,10 +17,12 @@ type AppDependencies = {
   baseUrl: string;
   /** Quantos links cada IP pode criar por minuto. */
   createLimit: number;
+  /** Chamada a cada link aberto. */
+  recordAccess: RecordAccess;
 };
 
 // Recebe as dependências prontas: os testes passam outro banco sem mudar o código.
-export function createApp({ prisma, redis, baseUrl, createLimit }: AppDependencies) {
+export function createApp({ prisma, redis, baseUrl, createLimit, recordAccess }: AppDependencies) {
   const service = createUrlService(createUrlRepository(prisma), createUrlCache(redis), baseUrl);
   const limitCreation = createRateLimiter(redis, { name: 'create', limit: createLimit });
 
@@ -29,7 +32,7 @@ export function createApp({ prisma, redis, baseUrl, createLimit }: AppDependenci
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
   });
-  app.use(createUrlRoutes(createUrlController(service), limitCreation));
+  app.use(createUrlRoutes(createUrlController(service, recordAccess), limitCreation));
 
   app.use(errorHandler); // precisa vir depois das rotas
   return app;
