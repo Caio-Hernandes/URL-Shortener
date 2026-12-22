@@ -21,7 +21,7 @@ beforeAll(async () => {
   prisma = createPrisma(database.url);
   redis = createRedis(redisServer.url);
   await vi.waitUntil(() => redis.isReady);
-  app = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess });
+  app = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess, adminApiKey: 'x' });
 }, 60_000);
 
 afterAll(async () => {
@@ -106,7 +106,7 @@ describe('GET /:code', () => {
 
   it('continua funcionando depois de recriar a aplicação', async () => {
     const { body } = await shorten('https://example.com/persistente');
-    const restarted = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess });
+    const restarted = createApp({ prisma, redis, baseUrl, createLimit: 10_000, recordAccess, adminApiKey: 'x' });
     const res = await request(restarted).get(`/${body.code}`);
     expect(res.headers.location).toBe('https://example.com/persistente');
   });

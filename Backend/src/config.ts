@@ -4,6 +4,12 @@ function required(name: string): string {
   return value;
 }
 
+function requiredKey(name: string): string {
+  const value = required(name);
+  if (value.length < 32) throw new Error(`${name} deve ter pelo menos 32 caracteres.`);
+  return value;
+}
+
 export function loadServerConfig() {
   return {
     port: Number(process.env.PORT) || 3000,
@@ -12,6 +18,7 @@ export function loadServerConfig() {
     databaseUrl: required('DATABASE_URL'),
     redisUrl: required('REDIS_URL'),
     rabbitUrl: required('RABBITMQ_URL'),
+    adminApiKey: requiredKey('ADMIN_API_KEY'),
     createLimit: Number(process.env.CREATE_LIMIT_PER_MINUTE) || 20,
   };
 }

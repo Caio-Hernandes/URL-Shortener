@@ -31,9 +31,13 @@ export function createAccessEvent({ code, referer, userAgent }: Access): AccessE
   };
 }
 
+// Programas que abrem links sozinhos: buscadores, prévias de link e ferramentas de linha de comando.
+// Só reconhece quem se identifica; um robô que se passe por navegador conta como pessoa.
+const BOT = /bot|crawl|spider|preview|whatsapp|facebookexternalhit|curl|wget/i;
+
 function detectDevice(userAgent: string | undefined): AccessEvent['device'] {
   if (!userAgent) return 'unknown';
-  if (/bot|crawl|spider|preview|facebookexternalhit|curl|wget/i.test(userAgent)) return 'bot';
+  if (BOT.test(userAgent)) return 'bot';
   return /mobi|android|iphone|ipad/i.test(userAgent) ? 'mobile' : 'desktop';
 }
 

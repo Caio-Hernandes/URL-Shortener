@@ -7,7 +7,8 @@ import { createAccessPublisher } from './modules/analytics/access-publisher.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const { port, baseUrl, databaseUrl, redisUrl, rabbitUrl, createLimit } = loadServerConfig();
+const { port, baseUrl, databaseUrl, redisUrl, rabbitUrl, createLimit, adminApiKey } =
+  loadServerConfig();
 const prisma = createPrisma(databaseUrl);
 const redis = createRedis(redisUrl);
 const rabbit = createRabbit(rabbitUrl);
@@ -18,6 +19,7 @@ const app = createApp({
   baseUrl,
   createLimit,
   recordAccess: publisher.recordAccess,
+  adminApiKey,
 });
 
 const server = app.listen(port, (err) => {

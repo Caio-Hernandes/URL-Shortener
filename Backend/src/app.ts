@@ -4,7 +4,14 @@ import { errorHandler } from './error-handler.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { createRateLimiter } from './lib/rate-limiter.js';
 import type { Redis } from './lib/redis.js';
+import { createAdminAuth } from './modules/admin/admin-auth.js';
+import { createAdminRoutes } from './modules/admin/admin-routes.js';
+import { createRequireAdmin } from './modules/admin/require-admin.js';
 import type { RecordAccess } from './modules/analytics/access-event.js';
+import { createAnalyticsController } from './modules/analytics/analytics-controller.js';
+import { createAnalyticsRepository } from './modules/analytics/analytics-repository.js';
+import { createAnalyticsRoutes } from './modules/analytics/analytics-routes.js';
+import { createAnalyticsService } from './modules/analytics/analytics-service.js';
 import { createUrlCache } from './modules/url/url-cache.js';
 import { createUrlController } from './modules/url/url-controller.js';
 import { createUrlRepository } from './modules/url/url-repository.js';
@@ -19,12 +26,20 @@ type AppDependencies = {
   createLimit: number;
   /** Chamada a cada link aberto. */
   recordAccess: RecordAccess;
+  /** Dá acesso às rotas de administrador. */
+  adminApiKey: string;
 };
 
 // Recebe as dependências prontas: os testes passam outro banco sem mudar o código.
-export function createApp({ prisma, redis, baseUrl, createLimit, recordAccess }: AppDependencies) {
+export function createApp(dependencies: AppDependencies) {
+  const { prisma, redis, baseUrl, createLimit, recordAccess, adminApiKey } = dependencies;
   const service = createUrlService(createUrlRepository(prisma), createUrlCache(redis), baseUrl);
   const limitCreation = createRateLimiter(redis, { name: 'create', limit: createLimit });
+
+  const analytics = createAnalyticsService(createAnalyticsRepository(prisma), baseUrl);
+  const auth = createAdminAuth(adminApiKey);
+  const requireAdmin = createRequireAdmin(auth);
+  const limitLogin = createRateLimiter(redis, { name: 'login', limit: 5 });
 
   const app = express();
   app.use(express.json());
@@ -32,6 +47,8 @@ export function createApp({ prisma, redis, baseUrl, createLimit, recordAccess }:
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok' });
   });
+  app.use(createAdminRoutes({ auth, requireAdmin, limitLogin, baseUrl }));
+  app.use(createAnalyticsRoutes(createAnalyticsController(analytics), requireAdmin));
   app.use(createUrlRoutes(createUrlController(service, recordAccess), limitCreation));
 
   app.use(errorHandler); // precisa vir depois das rotas

@@ -43,7 +43,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  await prisma.$executeRaw`TRUNCATE access_events, access_daily`;
+  await prisma.$executeRaw`TRUNCATE access_events, access_daily, access_sources_daily`;
   await channel.addSetup(async (ch: ConfirmChannel) => {
     await ch.purgeQueue(ACCESS_QUEUE);
     await ch.purgeQueue(FAILED_ACCESS_QUEUE);
@@ -87,6 +87,8 @@ describe('evento', () => {
   it.each([
     ['Mozilla/5.0 (Windows NT 10.0)', 'desktop'],
     ['Googlebot/2.1', 'bot'],
+    ['WhatsApp/2.23.20.0 A', 'bot'],
+    ['TelegramBot (like TwitterBot)', 'bot'],
     [undefined, 'unknown'],
   ])('classifica %s como %s', (userAgent, device) => {
     expect(createAccessEvent({ code: 'a', referer: 'lixo', userAgent })).toMatchObject({
@@ -120,6 +122,20 @@ describe('gravação', () => {
     ]);
   });
 
+  it('guarda os acessos de robôs, mas não os soma', async () => {
+    await repository.saveBatch([
+      newEvent({ device: 'bot' }),
+      newEvent({ device: 'mobile' }),
+      newEvent({ code: 'soRobo', device: 'bot' }),
+    ]);
+    expect(await prisma.accessEvent.count()).toBe(3);
+    expect(await total()).toBe(1);
+    expect(await prisma.accessDaily.count({ where: { code: 'soRobo' } })).toBe(0);
+    expect(await prisma.accessSourcesDaily.findMany()).toMatchObject([
+      { device: 'mobile', refererHost: '', count: 1 },
+    ]);
+  });
+
   it('lotes simultâneos com os mesmos links e eventos somam certo', async () => {
     const events = Array.from({ length: 200 }, (_, i) => newEvent({ code: `c${i % 10}` }));
     await Promise.all([
@@ -129,6 +145,8 @@ describe('gravação', () => {
     ]);
     expect(await prisma.accessEvent.count()).toBe(200);
     expect(await total('c0')).toBe(20);
+    const { _sum } = await prisma.accessSourcesDaily.aggregate({ _sum: { count: true } });
+    expect(_sum.count).toBe(200);
   });
 });
 

@@ -13,6 +13,7 @@ model Url {
   originalUrl String   @unique @map("original_url")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  @@index([createdAt])
   @@map("urls")
 }
 
@@ -34,5 +35,18 @@ model AccessDaily {
   count Int
 
   @@id([code, date])
+  @@index([date])
   @@map("access_daily")
+}
+
+/// Total de aberturas por dia, aparelho e site de origem, somando todos os links.
+model AccessSourcesDaily {
+  date        DateTime @db.Date
+  device      String
+  /// Vazio quando a origem não foi informada: colunas da chave primária não aceitam NULL.
+  refererHost String   @map("referer_host")
+  count       Int
+
+  @@id([date, device, refererHost])
+  @@map("access_sources_daily")
 }

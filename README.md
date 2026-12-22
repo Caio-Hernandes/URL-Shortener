@@ -10,7 +10,7 @@ Requisitos: Node.js 24 e Docker.
 docker compose up -d --wait   # PostgreSQL (5433), Redis (6380) e RabbitMQ (5673)
 cd Backend
 npm install
-cp .env.example .env
+cp .env.example .env          # preencha ADMIN_API_KEY
 npm run migrate:deploy
 npm run dev          # servidor
 npm run dev:worker   # worker de analytics, em outro terminal
@@ -23,6 +23,19 @@ Testes (sobem PostgreSQL, Redis e RabbitMQ descartáveis, o Docker precisa estar
 | POST | `/api/urls` com `{ "url": "..." }` | 201 se criou, 200 se a URL já existia, 429 acima do limite por IP |
 | GET | `/:code` | 302 para a URL original |
 | GET | `/api/health` | 200 se o processo está no ar |
+| GET | `/api/urls?limit=&cursor=` | Todos os links, do mais novo ao mais antigo, com o total de acessos |
+| GET | `/api/urls/:code/stats?period=` | Total e acessos por dia de um link |
+| GET | `/api/analytics/overview?period=` | Links criados, acessos e taxa de conversão, com o período anterior |
+| GET | `/api/analytics/top-urls?period=&limit=` | Links mais acessados |
+| GET | `/api/analytics/top-domains?period=&limit=` | Domínios mais encurtados |
+| GET | `/api/analytics/timeseries?period=&interval=` | Links criados e acessos ao longo do tempo |
+| GET | `/api/analytics/devices?period=` | Acessos por tipo de aparelho |
+| GET | `/api/analytics/referrers?period=&limit=` | Sites de onde vieram os acessos |
+| POST | `/api/admin/session` | Entrar: recebe `{ "key": "..." }` e devolve o cookie de sessão |
+| GET | `/api/admin/session` | 204 se há sessão válida, 401 se não |
+| DELETE | `/api/admin/session` | Sair |
+
+`GET /api/urls`, `/stats` e `/api/analytics/*` são do administrador: exigem o cookie de sessão ou `Authorization: Bearer <ADMIN_API_KEY>`. `period` aceita `7d`, `30d` (padrão) e `90d`; `interval` aceita `day` (padrão), `week` e `month`; `limit` vai de 1 a 100 (padrão 10). Na lista de links, envie o `nextCursor` recebido como `cursor` para ver a próxima página.
 
 Se o banco estiver indisponível, as rotas de link respondem 503 com `Retry-After`.
 
@@ -150,7 +163,7 @@ INSERT INTO urls SELECT 'b' || g, 'https://example.com/pagina/' || g FROM genera
 k6 run -e BASE_URL=http://localhost:3000 Backend/tests/benchmarks/redirect.js
 ```
 
-## V5: mensageria e analytics (parte 1)
+## V5: mensageria e analytics
 
 Cada abertura de link precisa ser contada, mas gravar no banco durante o redirecionamento desfaria o ganho do cache.
 
@@ -171,6 +184,20 @@ O servidor responde primeiro e registra o acesso depois. Um worker, em processo 
 
 **Privacidade:** o IP não é registrado. Do endereço de origem, só o domínio é guardado; do user-agent, só o tipo (desktop, mobile, bot ou desconhecido).
 
+### Por que RabbitMQ
+
+Redirecionar é a função principal do sistema, e contar acessos não pode atrasá-la nem derrubá-la. A fila separa as duas coisas: o servidor avisa que um link foi aberto, e o aviso espera até o worker gravar, mesmo que o worker ou o banco estejam fora do ar.
+
+| Alternativa | Vantagem | Por que não foi escolhida |
+|---|---|---|
+| Gravar no banco a cada abertura | Nenhuma peça nova | Uma gravação por acesso, o que desfaz o ganho do cache |
+| Juntar na memória do servidor e gravar em lotes | A mais simples e rápida, sem serviço extra | Se o servidor cair, perde tudo o que ainda não gravou; com o banco fora, os acessos se acumulam no próprio servidor |
+| Redis Streams | O Redis já faz parte do projeto | Ele está configurado como cache: não grava em disco e descarta chaves quando a memória enche |
+
+**Era necessário?** Para o volume atual, não. Juntar na memória bastaria, e perder alguns acessos em uma estatística não é grave. O RabbitMQ foi escolhido porque permite aumentar o número de workers sem mexer no servidor e porque praticar mensageria com falhas reais é um objetivo do projeto. O custo é um serviço a mais para manter e cerca de 17% da vazão de abertura.
+
+A fila também não elimina toda perda: os eventos ficam na memória do servidor por até 50 ms antes do envio e até o RabbitMQ confirmar o recebimento.
+
 ### Os eventos em grupos
 
 A primeira versão enviava uma mensagem por acesso, e o benchmark mostrou dois problemas: a abertura ficou cerca de 33% mais lenta, e reiniciar o RabbitMQ sob carga perdeu 20.826 de 176.509 eventos. Agora o servidor envia grupos de até 100 eventos (ou a cada 50 ms) e reenvia o que não foi confirmado.
@@ -183,3 +210,47 @@ A primeira versão enviava uma mensagem por acesso, e o benchmark mostrou dois p
 Com os grupos, a latência p95 foi de 8,9 ms na V4 e de 9,9 a 12,2 ms na V5. Mesmas condições do benchmark da V4, com 8 s por rodada.
 
 Contagem final, incluindo uma rodada em que o worker foi morto à força e o RabbitMQ reiniciado durante a carga: **215.090 links abertos, 215.090 contados**.
+
+### Rotas de analytics
+
+Leem de `access_daily`, já somada por dia, e não da tabela de eventos. Tempo mediano de três execuções locais, com 300 mil links e 3 milhões de linhas em `access_daily`:
+
+| Consulta | 7 dias | 30 dias | 90 dias |
+|---|---|---|---|
+| Visão geral | 155 ms | 341 ms | 1.116 ms |
+| Mais acessados | 37 ms | 218 ms | 369 ms |
+| Domínios | 98 ms | 429 ms | 210 ms |
+| Série temporal | 24 ms | 49 ms | 116 ms |
+| Um link | 4 ms | 3 ms | 3 ms |
+| Aparelhos | 7 ms | 10 ms | 84 ms |
+| Sites de origem | 6 ms | 10 ms | 97 ms |
+
+A visão geral lê o dobro do período, para comparar com o anterior. É a consulta mais próxima do limite de 2 s e a primeira a otimizar se o volume crescer.
+
+Aparelhos e origens vêm de `access_sources_daily`, uma segunda soma diária (por aparelho e site, sem separar por link), gravada no mesmo comando que `access_daily`.
+
+Um período de 365 dias foi testado e descartado: a lista de mais acessados passou do limite de 2 s por consulta. Se for necessário, o caminho é uma segunda agregação, por mês.
+
+**Deadlock na gravação:** dois workers que recebiam os mesmos eventos em ordens diferentes podiam travar um ao outro, cada um esperando um evento já inserido pelo outro. Gravar sempre em ordem de `id` resolveu: num teste com três lotes simultâneos disputando os mesmos eventos, foram 16 falhas em 9 rodadas sem a ordenação e nenhuma em 362 com ela.
+
+**Paginação:** `GET /api/urls` usa cursor, e não número de página. Cada resposta traz `nextCursor`, o código do último link; enviado como `cursor`, ele busca os links criados antes daquele. `null` indica a última página.
+
+| | Número de página | Cursor (atual) |
+|---|---|---|
+| Páginas distantes | O banco lê e descarta tudo o que vem antes | Custo parecido em qualquer página |
+| Link criado durante a navegação | Desloca a lista e repete itens | Não afeta as próximas páginas |
+| Pular direto para uma página | Permite | Não permite, só avançar |
+
+Para saber se há próxima página sem uma consulta a mais, o servidor busca um link além do limite e o descarta.
+
+A **taxa de conversão** é a fração dos links criados no período que já foi aberta ao menos uma vez.
+
+**Robôs não entram nos totais.** Ao colar um link no WhatsApp ou no Telegram, o aplicativo o abre sozinho para montar a prévia. Esses acessos são reconhecidos pelo user-agent, ficam guardados em `access_events` como `bot` e não somam em `access_daily`. Só dá para reconhecer quem se identifica: um robô que se passe por navegador conta como pessoa.
+
+### Login do administrador
+
+O dashboard roda no navegador, onde qualquer código pode ser lido, então a chave não pode ficar nele. O administrador a digita uma vez e recebe uma sessão de 8 horas em um cookie `HttpOnly`, que o JavaScript da página não lê.
+
+A sessão é `<vencimento>.<assinatura>`, assinada com HMAC-SHA256. É a ideia de um JWT, sem os campos que um único administrador não usaria. Não há tabela de usuários nem consulta ao banco para validá-la. O custo: não dá para encerrar uma sessão específica antes do vencimento; trocar `ADMIN_API_KEY` e reiniciar o servidor encerra todas.
+
+O login aceita 5 tentativas por minuto por IP.
