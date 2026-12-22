@@ -1,0 +1,19 @@
+# PostgreSQL de desenvolvimento. Credenciais só para uso local.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: shortener
+      POSTGRES_DB: shortener
+    ports:
+      - '127.0.0.1:5433:5432' # 5433 no host para não disputar com um PostgreSQL já instalado
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U shortener']
+      interval: 2s
+      retries: 15
+
+volumes:
+  postgres_data:

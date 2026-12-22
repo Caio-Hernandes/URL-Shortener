@@ -1,8 +1,9 @@
 # Dependências
 node_modules/
 
-# Build
+# Build e código gerado
 dist/
+Backend/src/generated/
 
 # Variáveis de ambiente
 .env

@@ -1,7 +1,11 @@
-import { app } from './app.js';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { createPrisma } from './lib/database.js';
 
-const PORT = Number(process.env.PORT) || 3000;
+const { port, baseUrl, databaseUrl } = loadConfig();
+const app = createApp({ prisma: createPrisma(databaseUrl), baseUrl });
 
-app.listen(PORT, () => {
-  console.log(`Servidor rodando em http://localhost:${PORT}`);
+app.listen(port, (err) => {
+  if (err) throw err; // ex.: porta em uso
+  console.log(`Servidor rodando em ${baseUrl} (porta ${port})`);
 });
