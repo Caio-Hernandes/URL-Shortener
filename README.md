@@ -146,5 +146,5 @@ INSERT INTO urls SELECT 'b' || g, 'https://example.com/pagina/' || g FROM genera
 ```
 
 ```sh
-k6 run -e BASE_URL=http://localhost:3000 Backend/benchmarks/redirect.js
+k6 run -e BASE_URL=http://localhost:3000 Backend/tests/benchmarks/redirect.js
 ```
