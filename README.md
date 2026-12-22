@@ -16,7 +16,7 @@ npm run dev          # servidor
 npm run dev:worker   # worker de analytics, em outro terminal
 ```
 
-Testes (sobem PostgreSQL, Redis e RabbitMQ descartáveis, o Docker precisa estar aberto): `npm test`.
+`npm test` roda todos os testes (ver [Testes e CI](#testes-e-ci)).
 
 | Método | Rota | Resposta |
 |---|---|---|
@@ -38,6 +38,20 @@ Testes (sobem PostgreSQL, Redis e RabbitMQ descartáveis, o Docker precisa estar
 `GET /api/urls`, `/stats` e `/api/analytics/*` são do administrador: exigem o cookie de sessão ou `Authorization: Bearer <ADMIN_API_KEY>`. `period` aceita `7d`, `30d` (padrão) e `90d`; `interval` aceita `day` (padrão), `week` e `month`; `limit` vai de 1 a 100 (padrão 10). Na lista de links, envie o `nextCursor` recebido como `cursor` para ver a próxima página.
 
 Se o banco estiver indisponível, as rotas de link respondem 503 com `Retry-After`.
+
+## Testes e CI
+
+| Pasta em `Backend/tests` | O que testa | Comando |
+|---|---|---|
+| `unit/` | Uma função sozinha, sem rede nem Docker | `npm run test:unit` |
+| `integration/` | Rotas, regras e gravação, em geral com PostgreSQL, Redis e RabbitMQ de verdade | `npm run test:integration` |
+| `e2e/` | Servidor e worker compilados, em processos separados, usados só por HTTP | `npm run test:e2e` |
+
+Integração e E2E precisam do Docker aberto: o Testcontainers sobe os serviços em contêineres descartáveis. A maior parte dos testes é de integração, porque o risco do projeto está na conversa com esses serviços. Um banco falso esconderia, por exemplo, o deadlock descrito na V5.
+
+O E2E cobre o que os outros não alcançam: o caminho completo até as estatísticas, a queda do worker e o encerramento gracioso. Este último é pulado no Windows, que não tem `SIGTERM`.
+
+A pipeline (`.github/workflows/ci.yml`, GitHub Actions) roda a cada push na `main` e em pull requests, com três jobs em paralelo: tipos, build e unitários; integração; E2E.
 
 ## Arquitetura
 

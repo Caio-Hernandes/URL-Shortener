@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
-import type { PrismaClient } from '../src/generated/prisma/client.js';
-import { createPrisma } from '../src/lib/database.js';
-import { createRedis } from '../src/lib/redis.js';
-import type { Redis } from '../src/lib/redis.js';
-import { startDatabase, startRedis } from './helpers/services.js';
+import { createApp } from '../../src/app.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createPrisma } from '../../src/lib/database.js';
+import { createRedis } from '../../src/lib/redis.js';
+import type { Redis } from '../../src/lib/redis.js';
+import { startDatabase, startRedis } from '../helpers/services.js';
 
 const baseUrl = 'http://curto.test';
 const recordAccess = vi.fn();

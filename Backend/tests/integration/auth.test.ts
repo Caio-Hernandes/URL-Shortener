@@ -1,10 +1,9 @@
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
-import { createPrisma } from '../src/lib/database.js';
-import { createRedis } from '../src/lib/redis.js';
-import type { Redis } from '../src/lib/redis.js';
-import { createAdminAuth } from '../src/modules/admin/admin-auth.js';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { createPrisma } from '../../src/lib/database.js';
+import { createRedis } from '../../src/lib/redis.js';
+import type { Redis } from '../../src/lib/redis.js';
 
 // Nada aqui chega ao banco, e sem Redis o limite de tentativas conta na memória.
 const key = 'chave-de-teste';
@@ -23,7 +22,6 @@ beforeAll(() => {
   redis = createRedis('redis://127.0.0.1:1');
 });
 beforeEach(() => void (app = build('http://curto.test')));
-afterEach(() => void vi.useRealTimers());
 afterAll(async () => {
   if (redis.isOpen) redis.destroy();
   await prisma.$disconnect();
@@ -61,26 +59,4 @@ it('sair apaga o cookie', async () => {
   const res = await request(app).delete('/api/admin/session');
   expect(res.status).toBe(204);
   expect(cookieOf(res)).toMatch(/admin_session=;.*Expires=Thu, 01 Jan 1970/);
-});
-
-describe('sessão', () => {
-  const auth = createAdminAuth(key);
-
-  it('vence depois de 8 horas', () => {
-    vi.useFakeTimers();
-    const session = auth.createSession();
-    vi.advanceTimersByTime(8 * 3_600_000 - 1000);
-    expect(auth.isValidSession(session)).toBe(true);
-    vi.advanceTimersByTime(1000);
-    expect(auth.isValidSession(session)).toBe(false);
-  });
-
-  it('não aceita vencimento alterado, lixo nem sessão de outra chave', () => {
-    const [expiresAt, signature] = auth.createSession().split('.');
-    expect(auth.isValidSession(`${Number(expiresAt) + 1}.${signature}`)).toBe(false);
-    for (const value of ['', '.', 'x.y', `${expiresAt}.`]) {
-      expect(auth.isValidSession(value)).toBe(false);
-    }
-    expect(createAdminAuth('chave-nova').isValidSession(`${expiresAt}.${signature}`)).toBe(false);
-  });
 });

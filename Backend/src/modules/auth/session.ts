@@ -12,7 +12,7 @@ const isEqual = (a: string, b: string) => timingSafeEqual(sha256(a), sha256(b));
  * A sessão é "<vencimento>.<assinatura>". Só quem tem a chave consegue assinar, então não é
  * preciso guardar nada no banco nem no Redis. Trocar a chave encerra todas as sessões.
  */
-export function createAdminAuth(adminApiKey: string) {
+export function createAuth(adminApiKey: string) {
   const sign = (expiresAt: string) =>
     createHmac('sha256', adminApiKey).update(`admin-session:${expiresAt}`).digest('base64url');
 
@@ -31,4 +31,4 @@ export function createAdminAuth(adminApiKey: string) {
   };
 }
 
-export type AdminAuth = ReturnType<typeof createAdminAuth>;
+export type Auth = ReturnType<typeof createAuth>;

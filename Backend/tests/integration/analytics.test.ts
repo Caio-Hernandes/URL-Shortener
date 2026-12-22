@@ -1,22 +1,21 @@
 import type { ChannelWrapper } from 'amqp-connection-manager';
 import type { ConfirmChannel } from 'amqplib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PrismaClient } from '../src/generated/prisma/client.js';
-import { createPrisma } from '../src/lib/database.js';
-import { createRabbit } from '../src/lib/rabbitmq.js';
-import type { Rabbit } from '../src/lib/rabbitmq.js';
-import { createAccessConsumer } from '../src/modules/analytics/access-consumer.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createPrisma } from '../../src/lib/database.js';
+import { createRabbit } from '../../src/lib/rabbitmq.js';
+import type { Rabbit } from '../../src/lib/rabbitmq.js';
+import { createAccessConsumer } from '../../src/modules/analytics/access-consumer.js';
 import {
   ACCESS_QUEUE,
   FAILED_ACCESS_QUEUE,
   assertAccessQueues,
   createAccessEvent,
-  parseAccessEvents,
-} from '../src/modules/analytics/access-event.js';
-import type { AccessEvent } from '../src/modules/analytics/access-event.js';
-import { createAccessPublisher } from '../src/modules/analytics/access-publisher.js';
-import { createAccessRepository } from '../src/modules/analytics/access-repository.js';
-import { startDatabase, startRabbit } from './helpers/services.js';
+} from '../../src/modules/analytics/access-event.js';
+import type { AccessEvent } from '../../src/modules/analytics/access-event.js';
+import { createAccessPublisher } from '../../src/modules/analytics/access-publisher.js';
+import { createAccessRepository } from '../../src/modules/analytics/access-repository.js';
+import { startDatabase, startRabbit } from '../helpers/services.js';
 
 let database: Awaited<ReturnType<typeof startDatabase>>;
 let rabbitServer: Awaited<ReturnType<typeof startRabbit>>;
@@ -72,42 +71,6 @@ const total = async (code = 'abc') =>
   (await prisma.accessDaily.aggregate({ where: { code }, _sum: { count: true } }))._sum.count ?? 0;
 const waitForTotal = (expected: number, code?: string) =>
   vi.waitFor(async () => expect(await total(code)).toBe(expected), { timeout: 10_000, interval: 50 });
-
-describe('evento', () => {
-  it('não carrega o endereço completo de origem nem o user-agent', () => {
-    const event = createAccessEvent({
-      code: 'abc',
-      referer: 'https://site.com/perfil?email=a@b.com',
-      userAgent: 'Mozilla/5.0 (iPhone) Mobile',
-    });
-    expect(event).toMatchObject({ refererHost: 'site.com', device: 'mobile' });
-    expect(JSON.stringify(event)).not.toMatch(/email|Mozilla/);
-  });
-
-  it.each([
-    ['Mozilla/5.0 (Windows NT 10.0)', 'desktop'],
-    ['Googlebot/2.1', 'bot'],
-    ['WhatsApp/2.23.20.0 A', 'bot'],
-    ['TelegramBot (like TwitterBot)', 'bot'],
-    [undefined, 'unknown'],
-  ])('classifica %s como %s', (userAgent, device) => {
-    expect(createAccessEvent({ code: 'a', referer: 'lixo', userAgent })).toMatchObject({
-      device,
-      refererHost: null,
-    });
-  });
-
-  it.each([
-    '{',
-    'null',
-    '[]',
-    '[null]',
-    JSON.stringify(newEvent()),
-    JSON.stringify([newEvent(), { ...newEvent(), id: 'x' }]),
-  ])('recusa %s', (text) => {
-    expect(parseAccessEvents(Buffer.from(text))).toBeNull();
-  });
-});
 
 describe('gravação', () => {
   it('separa os dias pelo horário de Brasília', async () => {

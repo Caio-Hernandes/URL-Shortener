@@ -2,11 +2,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import express from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { errorHandler } from '../src/error-handler.js';
-import { createRateLimiter } from '../src/lib/rate-limiter.js';
-import { createRedis } from '../src/lib/redis.js';
-import type { Redis } from '../src/lib/redis.js';
-import { startRedis } from './helpers/services.js';
+import { errorHandler } from '../../src/error-handler.js';
+import { createRateLimiter } from '../../src/lib/rate-limiter.js';
+import { createRedis } from '../../src/lib/redis.js';
+import type { Redis } from '../../src/lib/redis.js';
+import { startRedis } from '../helpers/services.js';
 
 let server: Awaited<ReturnType<typeof startRedis>>;
 let online: Redis;

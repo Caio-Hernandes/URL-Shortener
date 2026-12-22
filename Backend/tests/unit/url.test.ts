@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { encodeNumber, isCode } from '../src/modules/url/shortcode.js';
-import { parseHttpUrl } from '../src/modules/url/url.js';
+import { encodeNumber, isCode } from '../../src/modules/url/shortcode.js';
+import { parseHttpUrl } from '../../src/modules/url/url.js';
 
 describe('shortcode', () => {
   // Se este teste falhar, códigos novos podem repetir os já salvos. Não atualize os valores:

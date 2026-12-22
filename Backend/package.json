@@ -10,7 +10,12 @@
     "migrate": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "pretest": "npm run build",
     "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "pretest:e2e": "npm run build",
+    "test:e2e": "vitest run tests/e2e",
     "build": "tsc",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js"

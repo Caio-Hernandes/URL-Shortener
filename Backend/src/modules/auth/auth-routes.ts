@@ -1,18 +1,18 @@
 import { Router } from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import { AppError } from '../../lib/app-error.js';
-import { SESSION_DURATION_MS } from './admin-auth.js';
-import type { AdminAuth } from './admin-auth.js';
-import { SESSION_COOKIE, sessionCookieOptions } from './admin-cookie.js';
+import { SESSION_DURATION_MS } from './session.js';
+import type { Auth } from './session.js';
+import { SESSION_COOKIE, sessionCookieOptions } from './session-cookie.js';
 
 type Dependencies = {
-  auth: AdminAuth;
+  auth: Auth;
   requireAdmin: RequestHandler;
   limitLogin: RequestHandler;
   baseUrl: string;
 };
 
-export function createAdminRoutes({ auth, requireAdmin, limitLogin, baseUrl }: Dependencies) {
+export function createAuthRoutes({ auth, requireAdmin, limitLogin, baseUrl }: Dependencies) {
   const cookieOptions = sessionCookieOptions(baseUrl);
   const router = Router();
 
