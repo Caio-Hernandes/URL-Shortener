@@ -1,4 +1,4 @@
-# PostgreSQL de desenvolvimento. Credenciais só para uso local.
+# PostgreSQL e Redis de desenvolvimento. Credenciais só para uso local.
 services:
   postgres:
     image: postgres:18-alpine
@@ -12,6 +12,17 @@ services:
       - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U shortener']
+      interval: 2s
+      retries: 15
+
+  redis:
+    image: redis:8-alpine
+    # Só cache e contadores: nada vai para o disco e, sem memória, saem as chaves menos usadas.
+    command: redis-server --save "" --appendonly no --maxmemory 100mb --maxmemory-policy allkeys-lru
+    ports:
+      - '127.0.0.1:6380:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 2s
       retries: 15
 

@@ -11,7 +11,7 @@ export function encodeNumber(value: bigint): string {
   return sqids.encode([Number(value)]);
 }
 
-/** Descarta caminhos como "favicon.ico" sem consultar o banco. */
+/** Descarta caminhos como "favicon.ico" ou longos demais sem consultar cache nem banco. */
 export function isCode(value: string): boolean {
-  return /^[0-9A-Za-z]+$/.test(value);
+  return /^[0-9A-Za-z]{1,20}$/.test(value);
 }

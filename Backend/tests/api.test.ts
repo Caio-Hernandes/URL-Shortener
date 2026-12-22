@@ -1,25 +1,32 @@
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPrisma } from '../src/lib/database.js';
-import { startDatabase } from './helpers/database.js';
+import { createRedis } from '../src/lib/redis.js';
+import type { Redis } from '../src/lib/redis.js';
+import { startDatabase, startRedis } from './helpers/services.js';
 
 const baseUrl = 'http://curto.test';
 let database: Awaited<ReturnType<typeof startDatabase>>;
+let redisServer: Awaited<ReturnType<typeof startRedis>>;
 let prisma: PrismaClient;
+let redis: Redis;
 let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
-  database = await startDatabase();
+  [database, redisServer] = await Promise.all([startDatabase(), startRedis()]);
   prisma = createPrisma(database.url);
-  app = createApp({ prisma, baseUrl });
+  redis = createRedis(redisServer.url);
+  await vi.waitUntil(() => redis.isReady);
+  app = createApp({ prisma, redis, baseUrl, createLimit: 10_000 });
 }, 60_000);
 
 afterAll(async () => {
+  redis?.destroy();
   await prisma?.$disconnect();
-  await database?.stop();
+  await Promise.all([database?.stop(), redisServer?.stop()]);
 });
 
 beforeEach(async () => {
@@ -97,9 +104,31 @@ describe('GET /:code', () => {
 
   it('continua funcionando depois de recriar a aplicação', async () => {
     const { body } = await shorten('https://example.com/persistente');
-    const restarted = createApp({ prisma, baseUrl });
+    const restarted = createApp({ prisma, redis, baseUrl, createLimit: 10_000 });
     const res = await request(restarted).get(`/${body.code}`);
     expect(res.headers.location).toBe('https://example.com/persistente');
+  });
+});
+
+describe('cache', () => {
+  it('a segunda abertura não depende do banco', async () => {
+    const { body } = await shorten('https://example.com/cache');
+    await request(app).get(`/${body.code}`);
+    await vi.waitUntil(() => redis.exists(`url:${body.code}`));
+
+    await prisma.url.delete({ where: { code: body.code } });
+    const res = await request(app).get(`/${body.code}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe('https://example.com/cache');
+
+    const ttl = await redis.ttl(`url:${body.code}`);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(3600);
+  });
+
+  it('não guarda códigos inexistentes', async () => {
+    await request(app).get('/naoexiste');
+    expect(await redis.exists('url:naoexiste')).toBe(0);
   });
 });
 

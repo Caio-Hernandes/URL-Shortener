@@ -7,7 +7,7 @@ Encurtador de URLs pequeno em funcionalidades, que evolui por versões para enfr
 Requisitos: Node.js 24 e Docker.
 
 ```sh
-docker compose up -d --wait   # PostgreSQL na porta 5433
+docker compose up -d --wait   # PostgreSQL (5433) e Redis (6380)
 cd Backend
 npm install
 cp .env.example .env
@@ -15,11 +15,11 @@ npm run migrate:deploy
 npm run dev
 ```
 
-Testes (sobem um PostgreSQL descartável, o Docker precisa estar aberto): `npm test`.
+Testes (sobem PostgreSQL e Redis descartáveis, o Docker precisa estar aberto): `npm test`.
 
 | Método | Rota | Resposta |
 |---|---|---|
-| POST | `/api/urls` com `{ "url": "..." }` | 201 se criou, 200 se a URL já existia |
+| POST | `/api/urls` com `{ "url": "..." }` | 201 se criou, 200 se a URL já existia, 429 acima do limite por IP |
 | GET | `/:code` | 302 para a URL original |
 | GET | `/api/health` | 200 se o processo está no ar |
 
@@ -110,3 +110,41 @@ A corrida na criação foi resolvida na V2. Para achar o que faltava, o sistema 
 **Repetir é sempre seguro.** Um insert pode ter sido salvo mesmo que o cliente tenha recebido 503. Como a criação é idempotente, a nova tentativa devolve o mesmo link em vez de duplicar.
 
 Os testes cobrem duas instâncias com pools separados, tabela travada e banco fora do ar.
+
+## V4: performance
+
+O volume de um encurtador está em abrir links, e cada abertura custava uma consulta ao PostgreSQL.
+
+| Problema | Solução | Trade-off |
+|---|---|---|
+| Toda abertura consultava o banco | Cache-aside no Redis, com TTL de 1 hora | Mais um serviço para manter; a primeira abertura faz uma ida a mais |
+| Uma pessoa podia criar links sem limite | Rate limit por IP no Redis: 20 por minuto, somando todas as instâncias | Quem divide o mesmo IP divide o limite |
+| O Redis poderia virar um ponto único de falha | Se ele falhar ou passar de 200 ms, a aplicação segue pelo PostgreSQL e conta o limite na memória | Com o Redis fora, o limite vale por instância, não no total |
+
+**Invalidação:** não é necessária, porque um código sempre aponta para a mesma URL. O TTL só libera memória.
+
+**Rate limit:** a primeira versão contava em janelas fixas de 1 minuto, e quem enviasse 20 no fim de uma janela e 20 no começo da outra passava com 40 em segundos. A atual é deslizante: guarda o horário dos envios aceitos e conta os dos últimos 60 segundos, em um script Lua atômico. Cada instância também mantém a própria contagem, que assume se o Redis cair.
+
+### Benchmark: abertura de links
+
+| | V3 (PostgreSQL) | V4 (Redis) |
+|---|---|---|
+| Requisições por segundo | 2.912 e 3.025 | 8.791 e 9.145 |
+| Latência mediana | 15,7 e 15,3 ms | 5,0 e 4,8 ms |
+| Latência p95 | 23,8 e 22,2 ms | 9,0 e 8,6 ms |
+
+Os dois valores são de duas rodadas alternadas (V3, V4, V4, V3). No total, 83% das buscas no cache acertaram.
+
+Condições: 10 s por rodada após aquecimento de 3 s, 50 usuários virtuais do k6, uma instância da aplicação, 100 mil links, 80% dos acessos em 1000 links populares. Tudo em contêineres na mesma máquina, então os números servem para comparar as versões, não para prever a produção.
+
+Com o Redis congelado, as aberturas continuaram respondendo 302, em cerca de 250 ms.
+
+Para repetir em um banco **de teste**, crie os links e rode o k6 com o servidor no ar:
+
+```sql
+INSERT INTO urls SELECT 'b' || g, 'https://example.com/pagina/' || g FROM generate_series(1, 100000) g;
+```
+
+```sh
+k6 run -e BASE_URL=http://localhost:3000 Backend/benchmarks/redirect.js
+```

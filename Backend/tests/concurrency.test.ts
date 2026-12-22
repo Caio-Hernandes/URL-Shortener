@@ -1,32 +1,45 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { createPrisma } from '../src/lib/database.js';
-import { startDatabase } from './helpers/database.js';
+import { createRedis } from '../src/lib/redis.js';
+import type { Redis } from '../src/lib/redis.js';
+import { startDatabase, startRedis } from './helpers/services.js';
 
 const baseUrl = 'http://curto.test';
 let database: Awaited<ReturnType<typeof startDatabase>>;
-let instances: { prisma: PrismaClient; app: ReturnType<typeof createApp> }[];
+let redisServer: Awaited<ReturnType<typeof startRedis>>;
+let instances: ReturnType<typeof createInstance>[];
 
-const createInstance = (url: string) => {
-  const prisma = createPrisma(url);
-  return { prisma, app: createApp({ prisma, baseUrl }) };
+const createInstance = (databaseUrl: string, redisUrl: string, createLimit = 10_000) => {
+  const prisma = createPrisma(databaseUrl);
+  const redis: Redis = createRedis(redisUrl);
+  const app = createApp({ prisma, redis, baseUrl, createLimit });
+  const close = async () => {
+    if (redis.isOpen) redis.destroy();
+    await prisma.$disconnect();
+  };
+  return { prisma, redis, app, close };
 };
 
 beforeAll(async () => {
-  database = await startDatabase();
+  [database, redisServer] = await Promise.all([startDatabase(), startRedis()]);
   // Cada instância tem o próprio pool, como dois servidores atrás de um load balancer.
-  instances = [createInstance(database.url), createInstance(database.url)];
+  instances = [
+    createInstance(database.url, redisServer.url),
+    createInstance(database.url, redisServer.url),
+  ];
+  await vi.waitUntil(() => instances.every(({ redis }) => redis.isReady));
 }, 60_000);
 
 afterAll(async () => {
-  await Promise.all((instances ?? []).map(({ prisma }) => prisma.$disconnect()));
-  await database?.stop();
+  await Promise.all((instances ?? []).map((instance) => instance.close()));
+  await Promise.all([database?.stop(), redisServer?.stop()]);
 });
 
 beforeEach(async () => {
   await instances[0]!.prisma.$executeRaw`TRUNCATE urls`;
+  await instances[0]!.redis.flushDb();
 });
 
 const shorten = (instance: number, url: string) =>
@@ -48,6 +61,47 @@ describe('duas instâncias', () => {
     );
     expect(results.every((res) => res.status === 201)).toBe(true);
     expect(new Set(results.map((res) => res.body.code)).size).toBe(200);
+  });
+});
+
+describe('rate limit', () => {
+  it('soma os envios das duas instâncias e não limita as aberturas', async () => {
+    const limited = [1, 2].map(() => createInstance(database.url, redisServer.url, 5));
+    await vi.waitUntil(() => limited.every(({ redis }) => redis.isReady));
+
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        request(limited[i % 2]!.app).post('/api/urls').send({ url: 'https://example.com/a' }),
+      ),
+    );
+    const accepted = results.filter((res) => res.status < 300);
+    const refused = results.filter((res) => res.status === 429);
+    expect(accepted).toHaveLength(5);
+    expect(refused).toHaveLength(7);
+    expect(Number(refused[0]!.headers['retry-after'])).toBeGreaterThan(0);
+
+    const open = await request(limited[0]!.app).get(`/${accepted[0]!.body.code}`);
+    expect(open.status).toBe(302);
+
+    const [key] = await limited[0]!.redis.keys('ratelimit:*');
+    expect(await limited[0]!.redis.ttl(key!)).toBeGreaterThan(0);
+    await Promise.all(limited.map((instance) => instance.close()));
+  });
+});
+
+describe('Redis indisponível', () => {
+  it('continua criando e abrindo links, ainda com limite', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, close } = createInstance(database.url, 'redis://127.0.0.1:1', 2);
+    for (const status of [201, 200]) {
+      const res = await request(app).post('/api/urls').send({ url: 'https://example.com/a' });
+      expect(res.status).toBe(status);
+      expect((await request(app).get(`/${res.body.code}`)).status).toBe(302);
+    }
+    const refused = await request(app).post('/api/urls').send({ url: 'https://example.com/a' });
+    expect(refused.status).toBe(429);
+    await close();
+    vi.restoreAllMocks();
   });
 });
 
@@ -85,8 +139,8 @@ describe('banco indisponível', () => {
   }, 15_000);
 
   it('responde 503 se não conseguir conectar', async () => {
-    const { app, prisma } = createInstance('postgres://x:x@127.0.0.1:1/x');
+    const { app, close } = createInstance('postgres://x:x@127.0.0.1:1/x', redisServer.url);
     expect((await request(app).get('/abc')).status).toBe(503);
-    await prisma.$disconnect();
+    await close();
   });
 });

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { RedisContainer } from '@testcontainers/redis';
 
 /** Sobe um PostgreSQL descartável com as migrations reais, as mesmas do deploy. */
 export async function startDatabase() {
@@ -10,4 +11,9 @@ export async function startDatabase() {
     stdio: 'pipe',
   });
   return { url, stop: () => container.stop() };
+}
+
+export async function startRedis() {
+  const container = await new RedisContainer('redis:8-alpine').start();
+  return { url: container.getConnectionUrl(), stop: () => container.stop() };
 }
