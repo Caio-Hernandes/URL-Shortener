@@ -19,6 +19,8 @@ export function loadServerConfig() {
     redisUrl: required('REDIS_URL'),
     rabbitUrl: required('RABBITMQ_URL'),
     adminApiKey: requiredKey('ADMIN_API_KEY'),
+    // Quantos proxies existem na frente do servidor. Um valor maior que o real permitiria forjar o IP.
+    trustedProxies: Number(process.env.TRUSTED_PROXIES) || 0,
     createLimit: Number(process.env.CREATE_LIMIT_PER_MINUTE) || 20,
   };
 }

@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { createPrisma } from '../../src/lib/database.js';
 import { createRedis } from '../../src/lib/redis.js';
@@ -11,8 +11,16 @@ const prisma = createPrisma('postgres://x:x@127.0.0.1:1/x');
 let redis: Redis;
 let app: ReturnType<typeof createApp>;
 
-const build = (baseUrl: string) =>
-  createApp({ prisma, redis, baseUrl, adminApiKey: key, createLimit: 1, recordAccess: () => {} });
+const build = (baseUrl: string, trustedProxies?: number) =>
+  createApp({
+    prisma,
+    redis,
+    baseUrl,
+    trustedProxies,
+    adminApiKey: key,
+    createLimit: 1,
+    recordAccess: () => {},
+  });
 const login = (body: object, target = app) => request(target).post('/api/admin/session').send(body);
 const check = (cookie: string) => request(app).get('/api/admin/session').set('Cookie', cookie);
 const cookieOf = (res: request.Response) => res.headers['set-cookie']![0]!;
@@ -53,6 +61,31 @@ it.each([{}, { key: '' }, { key: 'errada' }, { key: [key] }])('recusa o login co
 it('limita as tentativas de login', async () => {
   for (let i = 0; i < 5; i++) expect((await login({ key: 'errada' })).status).toBe(401);
   expect((await login({ key })).status).toBe(429);
+});
+
+describe('limite por IP', () => {
+  /** Faz 6 tentativas, uma a mais que o limite, e devolve o último status. */
+  async function lastStatus(target: typeof app, forwardedFor: (i: number) => string) {
+    let status = 0;
+    for (let i = 0; i < 6; i++) {
+      const res = await login({ key: 'errada' }, target).set('X-Forwarded-For', forwardedFor(i));
+      status = res.status;
+    }
+    return status;
+  }
+
+  it('atrás de um proxy, cada visitante tem o próprio limite', async () => {
+    expect(await lastStatus(build('http://curto.test', 1), (i) => `203.0.113.${i}`)).toBe(401);
+  });
+
+  it('atrás de um proxy, só vale o IP que ele acrescentou, no fim da lista', async () => {
+    const forged = (i: number) => `198.51.100.${i}, 203.0.113.1`;
+    expect(await lastStatus(build('http://curto.test', 1), forged)).toBe(429);
+  });
+
+  it('sem proxy, o cabeçalho é ignorado', async () => {
+    expect(await lastStatus(build('http://curto.test'), (i) => `203.0.113.${i}`)).toBe(429);
+  });
 });
 
 it('sair apaga o cookie', async () => {

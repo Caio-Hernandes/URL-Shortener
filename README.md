@@ -1,32 +1,138 @@
 # URL Shortener
 
-Encurtador de URLs pequeno em funcionalidades, que evolui por versões para enfrentar problemas reais: persistência, concorrência, cache, mensageria e deploy.
+Encurtador de URLs pequeno em funcionalidades, que evolui por versões para enfrentar problemas reais: persistência, concorrência, cache, mensageria e analytics.
 
-## Rodando localmente
+Qualquer pessoa encurta um link, sem cadastro. O administrador acompanha os acessos em um dashboard.
 
-Requisitos: Node.js 24 e Docker.
+![Um link longo é digitado, encurtado e copiado](docs/images/encurtar.gif)
+
+- **Sem links duplicados**, mesmo com várias requisições simultâneas para a mesma URL.
+- **Abertura de links pelo cache**, que continua funcionando se o Redis cair.
+- **Acessos contados em segundo plano**, com RabbitMQ e um worker, sem atrasar o redirecionamento.
+- **Decisões com números:** cada versão registra o problema, a solução, o custo e as medições.
+
+**Tecnologias:** TypeScript, Node.js, Express, PostgreSQL, Prisma, Redis, RabbitMQ, React, Vite, Docker, Caddy, Vitest, Testcontainers, k6 e GitHub Actions.
+
+**Conteúdo:** [Telas](#telas) · [Como rodar](#como-rodar) · [Principais decisões](#principais-decisões) · [Arquitetura](#arquitetura) · [API](#api) · [Testes e CI](#testes-e-ci) · [Evolução por versões](#v1-encurtador-básico) · [Docker e HTTPS](#docker-e-https) · [O que falta](#o-que-falta)
+
+## Telas
+
+Imagens da aplicação rodando em `localhost`, com dados de exemplo.
+
+**Dashboard:** escolher um dia no gráfico, trocar o período e mudar o tema.
+
+![Dashboard com gráficos por dia, troca de período e tema escuro](docs/images/dashboard.gif)
+
+| Tema claro | Tema escuro |
+|---|---|
+| ![Dashboard completo no tema claro](docs/images/dashboard-claro.png) | ![Dashboard completo no tema escuro](docs/images/dashboard-escuro.png) |
+
+| Link inexistente | No celular | Dashboard no celular |
+|---|---|---|
+| <img src="docs/images/link-inexistente.png" width="440" alt="Página vermelha com o título Esse link não existe"> | <img src="docs/images/celular-encurtar.png" width="190" alt="Página de encurtar no celular"> | <img src="docs/images/celular-dashboard.png" width="190" alt="Dashboard no celular, no tema escuro"> |
+
+## Como rodar
+
+Há dois arquivos do Compose, um para cada situação. Use **um ou outro**: nenhum depende do outro.
+
+| | `compose.prod.yaml` | `compose.yaml` |
+|---|---|---|
+| Para quê | Ver a aplicação completa funcionando | Programar |
+| O que sobe | Tudo: Caddy, servidor com as páginas, worker, PostgreSQL, Redis e RabbitMQ | Só PostgreSQL, Redis e RabbitMQ |
+| Servidor, worker e páginas | Compilados, dentro de contêineres | `npm run dev`, recarregando a cada mudança |
+| Migrations | Sozinhas, ao subir | `npm run migrate:deploy` |
+| Endereço | `http://localhost` | `http://localhost:5173` |
+| Portas abertas | 80 e 443, só do Caddy | 5433, 6380, 5673 e 15673 (painel do RabbitMQ), só para a própria máquina |
+| Configuração | `.env` na raiz | `Backend/.env` |
+| Precisa de | Docker | Docker e Node.js 24 |
+
+Os dados são separados: um link criado em um não aparece no outro.
+
+### Aplicação completa
 
 ```sh
-docker compose up -d --wait   # PostgreSQL (5433), Redis (6380) e RabbitMQ (5673)
-cd Backend
-npm install
-cp .env.example .env          # preencha ADMIN_API_KEY
-npm run migrate:deploy
-npm run dev          # servidor
-npm run dev:worker   # worker de analytics, em outro terminal
+cp .env.example .env   # preencha ADMIN_API_KEY, POSTGRES_PASSWORD e RABBITMQ_PASSWORD
+docker compose -f compose.prod.yaml up -d --build
 ```
 
-Páginas, em outro terminal:
+Abra `http://localhost`. O dashboard fica em `/admin`, e a senha é a `ADMIN_API_KEY`. As portas 80 e 443 precisam estar livres.
+
+As senhas do PostgreSQL e do RabbitMQ são gravadas na primeira subida; mudá-las depois só no `.env` impede a conexão. Para parar, `docker compose -f compose.prod.yaml down`. Com `-v`, os dados são apagados.
+
+### Desenvolvimento
+
+```sh
+docker compose up -d --wait
+cd Backend
+npm install
+cp .env.example .env   # preencha ADMIN_API_KEY
+npm run migrate:deploy
+npm run dev            # servidor, na porta 3000
+```
+
+Em outros dois terminais:
+
+```sh
+cd Backend
+npm run dev:worker     # worker de analytics
+```
 
 ```sh
 cd Frontend
 npm install
-npm run dev          # http://localhost:5173 (encurtar) e http://localhost:5173/admin
+npm run dev            # páginas, na porta 5173
 ```
 
-Em desenvolvimento, o Vite entrega as páginas e repassa `/api` para o servidor. Em produção, o próprio servidor entrega as páginas compiladas (`npm run build`), se `Frontend/dist` existir quando ele iniciar.
+O Vite entrega as páginas e repassa `/api` para o servidor. Os links curtos usam a porta 3000, que é a `BASE_URL` de desenvolvimento.
 
-`npm test` roda todos os testes (ver [Testes e CI](#testes-e-ci)).
+## Principais decisões
+
+| Decisão | Motivo | O que custou |
+|---|---|---|
+| [Monólito modular e um worker](#arquitetura) | O tamanho do projeto não justifica microsserviços | Servidor e páginas são publicados juntos |
+| [A mesma URL gera sempre o mesmo link](#corrida-na-criação) | Repetir um envio é seguro, e o banco guarda menos | Não dá para ter estatísticas por criador |
+| [Sqids sobre uma sequence](#geração-do-código) | Códigos curtos e sem colisão | O alfabeto não pode mudar |
+| Redirecionar com 302, não 301 | Com 301, o navegador guarda o destino e o acesso deixa de ser contado | Toda abertura passa pelo servidor |
+| [Redis opcional em tempo de execução](#v4-performance) | O cache acelera, mas não pode derrubar o site | Com ele fora, o rate limit vale por instância |
+| [RabbitMQ para contar acessos](#por-que-rabbitmq) | A contagem não atrasa nem derruba a abertura | Mais um serviço e cerca de 17% da vazão |
+| [Sessão assinada em cookie](#login-do-administrador) | Um único administrador, sem tabela de usuários | Não dá para encerrar só uma sessão |
+| [Páginas entregues pelo Express](#docker-e-https) | Páginas, API e links no mesmo endereço, sem CORS | Mudar uma cor exige gerar a imagem de novo |
+| [Caddy, e não Nginx](#docker-e-https) | Certificado HTTPS automático | Menos conhecido |
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+  N[Navegador] -->|HTTPS| C[Caddy]
+  C --> S[Servidor Express<br/>páginas, API e links]
+  S -->|cache e rate limit| R[(Redis)]
+  S -->|links e relatórios| P[(PostgreSQL)]
+  S -->|acessos em grupos| Q[[RabbitMQ]]
+  Q --> W[Worker]
+  W -->|grava em lotes| P
+```
+
+Monólito modular: cada domínio fica em uma pasta de `Backend/src/modules/`, com suas rotas, controller, service e repository.
+
+```
+rotas → controller (HTTP) → service (regras) → repository (banco)
+```
+
+O código segue princípios do SOLID, principalmente dois:
+
+- **Responsabilidade única (S):** o controller só trata HTTP, o service só as regras e o repository só o banco.
+- **Inversão de dependência (D):** cada peça recebe pronta a dependência de que precisa, em vez de criá-la. Os tipos vêm da própria implementação; interfaces separadas só entram quando houver uma segunda implementação.
+
+As peças são criadas por **factory functions** com injeção de dependência, e o `app.ts` faz a montagem:
+
+```ts
+const service = createUrlService(createUrlRepository(prisma), baseUrl);
+const controller = createUrlController(service);
+```
+
+Por que não classes: o Express recebe os handlers soltos (`router.post('/api/urls', controller.create)`), e um método comum de classe perderia o `this`. Com closures esse problema não existe. O ganho prático está nos testes, que passam um banco descartável para `createApp` sem mudar o código.
+
+## API
 
 | Método | Rota | Resposta |
 |---|---|---|
@@ -61,29 +167,9 @@ Integração e E2E precisam do Docker aberto: o Testcontainers sobe os serviços
 
 O E2E cobre o que os outros não alcançam: o caminho completo até as estatísticas, a queda do worker e o encerramento gracioso. Este último é pulado no Windows, que não tem `SIGTERM`.
 
-A pipeline (`.github/workflows/ci.yml`, GitHub Actions) roda a cada push na `main` e em pull requests, com quatro jobs em paralelo: tipos e build do frontend; tipos, build e unitários do backend; integração; E2E.
+A pipeline (`.github/workflows/ci.yml`, GitHub Actions) roda a cada push na `main` e em pull requests, com cinco jobs em paralelo: tipos e build do frontend; tipos, build e unitários do backend; integração; E2E; Docker.
 
-## Arquitetura
-
-Monólito modular: cada domínio fica em uma pasta de `Backend/src/modules/`, com suas rotas, controller, service e repository.
-
-```
-rotas → controller (HTTP) → service (regras) → repository (banco)
-```
-
-O código segue princípios do SOLID, principalmente dois:
-
-- **Responsabilidade única (S):** o controller só trata HTTP, o service só as regras e o repository só o banco.
-- **Inversão de dependência (D):** cada peça recebe pronta a dependência de que precisa, em vez de criá-la. Os tipos vêm da própria implementação; interfaces separadas só entram quando houver uma segunda implementação.
-
-As peças são criadas por **factory functions** com injeção de dependência, e o `app.ts` faz a montagem:
-
-```ts
-const service = createUrlService(createUrlRepository(prisma), baseUrl);
-const controller = createUrlController(service);
-```
-
-Por que não classes: o Express recebe os handlers soltos (`router.post('/api/urls', controller.create)`), e um método comum de classe perderia o `this`. Com closures esse problema não existe. O ganho prático está nos testes, que passam um banco descartável para `createApp` sem mudar o código.
+O job do Docker sobe o `compose.prod.yaml` do zero, por HTTPS, cria um link, abre e espera o acesso aparecer nas estatísticas. Ele existe porque uma imagem pode ser gerada sem erro e mesmo assim não iniciar: aconteceu aqui, quando o client do Prisma saiu com a extensão errada nos imports.
 
 ## V1: encurtador básico
 
@@ -289,4 +375,55 @@ React com Vite: `/` encurta um link e `/admin` mostra o dashboard: totais, acess
 
 **Tema claro e escuro:** segue o sistema até a pessoa escolher no botão; a escolha fica no `localStorage`. O `ThemeContext` guarda o tema e o CSS troca as cores por variáveis, sem redesenhar componentes. Um script curto no `index.html` aplica o tema antes da primeira pintura, para a página não piscar na cor errada. O vermelho da marca tem contraste de só 3,2 sobre o preto, então erros e gráfico usam tons mais claros no tema escuro.
 
+**Link inexistente:** quem abre no navegador vê a página de encurtar com o título "Esse link não existe."; `curl` e outros clientes continuam recebendo JSON. O servidor decide pelo cabeçalho `Accept`, e a resposta é 404 nos dois casos.
+
 **Páginas e links no mesmo endereço:** `GET /:code` captura qualquer caminho de um nível, então `/admin` é declarada antes. Só isso não bastava: o Express ignora maiúsculas nas rotas, e o link de número 472.179 recebe o código `ADMiN`. Quem o abrisse cairia no painel. As rotas das páginas diferenciam maiúsculas, e um teste cobre esse caso.
+
+## Docker e HTTPS
+
+Até a V5, a aplicação só rodava com `npm run dev`. Esta etapa a empacotou para subir inteira com um comando, em qualquer máquina com Docker.
+
+| Problema | Solução | Trade-off |
+|---|---|---|
+| Subir tudo exigia Node.js, quatro terminais e migrations à mão | `compose.prod.yaml` com a aplicação completa | Um segundo arquivo do Compose para manter |
+| O servidor do Vite é só para desenvolvimento | O `Dockerfile` compila o React, e o Express entrega os arquivos | Front e API são publicados juntos |
+| A imagem tinha 730 MB, com a CLI do Prisma e o TypeScript | Só dependências de produção: 381 MB | As migrations precisam de outra imagem, de 1,34 GB |
+| O servidor podia subir antes de as tabelas existirem | O serviço `migrate` roda antes; se falhar, servidor e worker não começam | A subida demora alguns segundos a mais |
+| Sem HTTPS, a senha do admin viajaria sem criptografia | Caddy na frente, com certificado automático | Mais um contêiner e parte da vazão |
+| Atrás do proxy, todos os visitantes teriam o mesmo IP e o mesmo limite | `TRUSTED_PROXIES=1` | Um valor maior que o real deixaria forjar o IP |
+
+**Uma imagem, dois processos:** servidor e worker usam a mesma imagem, com comandos diferentes. Duas imagens repetiriam quase todo o conteúdo.
+
+**Por que as páginas não têm um contêiner próprio:** compilado, o React é só um conjunto de arquivos, e qualquer servidor HTTP os entrega. O Express já sabe o que é página, o que é link e quando mostrar "Esse link não existe."; um Nginx só para o front repetiria essas regras.
+
+**HTTPS:** o Caddy é a única porta de entrada. Se a `BASE_URL` começar com `https://`, ele obtém e renova o certificado do domínio e redireciona quem chega por HTTP. Também comprime as respostas: o JavaScript cai de 232 para 75 KB. Com `http://localhost`, funciona sem certificado. O HTTPS foi testado com um certificado local do próprio Caddy; o público depende de um domínio.
+
+**IP do visitante:** o Caddy acrescenta o endereço real em `X-Forwarded-For`, e o Express usa só o que veio dele. O padrão é não confiar em nenhum proxy, porque, sem um na frente, qualquer pessoa poderia escrever esse cabeçalho e escapar do limite. Testes cobrem os dois casos.
+
+**PostgreSQL no mesmo Compose:** o plano inicial era um banco hospedado, para poupar memória. As medições mostraram que ele cabe, e um comando passou a bastar.
+
+### Memória
+
+Os limites foram pensados para uma máquina de 1 GB. Pico de cada contêiner, em MiB, com 50 usuários virtuais do k6 abrindo links, o dashboard consultado sem parar e todos dividindo 2 CPUs, sem o Caddy:
+
+| | Limite | Parado | Sob carga | Carga, worker parado |
+|---|---|---|---|---|
+| Servidor | 224 | 50 | 79 | 79 |
+| Worker | 160 | 18 | 55 | - |
+| PostgreSQL | 256 | 59 | 149 | 157 |
+| Redis | 64 | 6 | 7 | 8 |
+| RabbitMQ | 256 | 85 | 91 | 100 |
+| **Pico da soma** | | **217** | **381** | **339** |
+
+Rodadas de 12 a 15 s, lidas pelo `docker stats`, com 100 mil links. Não medem o crescimento ao longo de dias nem o que o sistema operacional ocupa.
+
+- **Aberturas:** todas responderam, e os 126.804 acessos foram contados, inclusive os feitos com o worker parado.
+- **Dashboard:** 5 de 60 consultas de 90 dias passaram do limite de 2 s e receberam 503. Sem carga, todas ficaram abaixo de 0,6 s. É o custo de dividir a CPU com o banco.
+- **Com o Caddy, por HTTPS:** ele usou até 30 MiB, e o pico da soma foi de 339 MiB. A vazão caiu de 4.565 para 2.381 aberturas por segundo, com p95 de 42 ms, porque a criptografia e o repasse disputam as mesmas 2 CPUs.
+
+## O que falta
+
+- **Deploy:** adiado. A aplicação está pronta para uma máquina com Docker; faltam o domínio e a hospedagem.
+- **Backup do PostgreSQL:** necessário antes de publicar. Os links são o único dado que não dá para recriar.
+- **Retenção de `access_events`:** a tabela guarda um registro por acesso e cresce sem limite.
+- **V6:** várias instâncias atrás do Caddy, logs estruturados, métricas e deploy automático.

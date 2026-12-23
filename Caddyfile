@@ -1,0 +1,5 @@
+# Com https:// na BASE_URL, o Caddy obtém e renova o certificado sozinho.
+{$BASE_URL} {
+	encode zstd gzip
+	reverse_proxy server:3000
+}

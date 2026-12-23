@@ -1,3 +1,58 @@
+/* Declaradas como cor para o navegador saber fazer a transição entre os temas. */
+@property --background {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --text {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --muted {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --line {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --highlight {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --error {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --chart {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 :root {
   --background: #f3eee3;
   --surface: #e0d6c2; /* campos */
@@ -12,6 +67,8 @@
   --chart: #cb0023;
 
   color-scheme: light;
+  transition: 0.15s;
+  transition-property: --background, --surface, --text, --muted, --line, --highlight, --error, --chart, --accent;
   background: var(--background);
   color: var(--text);
   font-family: 'Archivo Variable', system-ui, sans-serif;
@@ -28,6 +85,19 @@
   --highlight: #2b2823;
   --error: #ff6173;
   --chart: #e8213f;
+
+  color-scheme: dark;
+}
+
+/* Link inexistente: a página inteira fica vermelha, igual nos dois temas. */
+:root:has(.not-found) {
+  --background: #cb0023;
+  --surface: #a3001c;
+  --text: #f3eee3;
+  --muted: #f8e0da;
+  --accent: #111111;
+  --accent-hover: #2b2823;
+  --error: #f3eee3;
 
   color-scheme: dark;
 }
@@ -50,6 +120,10 @@ input,
 button {
   font: inherit;
   color: inherit;
+}
+
+button {
+  transition: background-color 0.15s;
 }
 
 a {
@@ -357,8 +431,12 @@ a {
     grid-template-columns: subgrid;
     grid-area: 2 / 1 / 3 / 3;
     margin-top: 0;
-    font-size: 9.4vw;
+    font-size: 9.63vw; /* a frase vai de uma margem à outra */
     white-space: nowrap;
+  }
+
+  .shorten.not-found h1 {
+    font-size: 10.15vw; /* a frase é um pouco mais estreita */
   }
 
   /* Só o título define a largura das colunas. */

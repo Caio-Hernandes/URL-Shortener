@@ -81,3 +81,45 @@ jobs:
           cache-dependency-path: Backend/package-lock.json
       - run: npm ci
       - run: npm run test:e2e
+
+  # A aplicação completa, como o README manda subir, mas por HTTPS.
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    env:
+      BASE_URL: https://localhost
+      # Valores só deste teste: a máquina é descartada no fim.
+      ADMIN_API_KEY: chave-usada-apenas-no-teste-da-pipeline
+      POSTGRES_PASSWORD: teste
+      RABBITMQ_PASSWORD: teste
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f compose.prod.yaml up -d --build
+      - name: Criar um link, abrir e conferir a contagem
+        run: |
+          # -k: em localhost, o certificado é do próprio Caddy.
+          request() { curl -ksS --fail --max-time 10 "$@"; }
+
+          request --retry 30 --retry-delay 2 --retry-all-errors "$BASE_URL/api/health"
+          request "$BASE_URL/" | grep -q '<div id="root">'
+
+          link=$(request --json '{"url":"https://example.com/ci"}' "$BASE_URL/api/urls")
+          code=$(jq -r .code <<< "$link")
+          # Com user-agent de navegador, porque o do curl conta como robô.
+          target=$(request -A 'Mozilla/5.0 (X11; Linux x86_64)' -o /dev/null -w '%{redirect_url}' "$BASE_URL/$code")
+          test "$target" = 'https://example.com/ci'
+
+          # O acesso passa pelo RabbitMQ e pelo worker antes de aparecer.
+          for _ in $(seq 30); do
+            accesses=$(request -H "Authorization: Bearer $ADMIN_API_KEY" "$BASE_URL/api/analytics/overview" | jq .accesses)
+            if [ "$accesses" = 1 ]; then exit 0; fi
+            sleep 1
+          done
+          echo "Esperava 1 acesso contado, veio: $accesses"
+          exit 1
+      - if: failure()
+        run: docker compose -f compose.prod.yaml logs

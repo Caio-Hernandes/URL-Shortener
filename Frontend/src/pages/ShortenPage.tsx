@@ -1,20 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import { api, messageOf } from '../utils/api';
 import { LoginDialog } from '../components/LoginDialog';
 import { Logo } from '../components/Logo';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { updateBrowserColor } from '../contexts/ThemeContext';
 
 // "site.com/pagina" vira "https://site.com/pagina".
 const withScheme = (url: string) => (/^[a-z][a-z\d+.-]*:\/\//i.test(url) ? url : `https://${url}`);
 
-export function ShortenPage({ loginOpen = false }) {
+export function ShortenPage({ loginOpen = false, linkNotFound = false }) {
+  const [notFound, setNotFound] = useState(linkNotFound);
   const [showLogin, setShowLogin] = useState(loginOpen);
   const [url, setUrl] = useState('');
   const [shortUrl, setShortUrl] = useState('');
+  const [longLength, setLongLength] = useState(0);
   const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    document.title = notFound ? 'Link não encontrado' : 'Encurtador de links';
+    updateBrowserColor();
+  }, [notFound]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -22,11 +30,12 @@ export function ShortenPage({ loginOpen = false }) {
     setError('');
     setShortUrl('');
     setCopy('idle');
+    const longUrl = withScheme(url.trim());
     try {
-      const link = await api<{ shortUrl: string }>('POST', '/api/urls', {
-        url: withScheme(url.trim()),
-      });
+      const link = await api<{ shortUrl: string }>('POST', '/api/urls', { url: longUrl });
       setShortUrl(link.shortUrl);
+      setLongLength(longUrl.length);
+      setNotFound(false); // o título volta ao normal: agora há um link novo
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -63,13 +72,14 @@ export function ShortenPage({ loginOpen = false }) {
 
   return (
     <>
-      <main className="shorten">
+      <main className={notFound ? 'shorten not-found' : 'shorten'}>
         <header className="top">
           <Logo />
-          <ThemeToggle />
+          {!notFound && <ThemeToggle />} {/* a página vermelha é igual nos dois temas */}
         </header>
         <h1>
-          <span className="wide">Link longo</span> <span className="narrow">fica curto.</span>
+          <span className="wide">{notFound ? 'Esse link' : 'Link longo'}</span>{' '}
+          <span className="narrow">{notFound ? 'não existe.' : 'fica curto.'}</span>
         </h1>
         <form className="entry" onSubmit={submit}>
           <label htmlFor="url">Cole o link longo</label>
@@ -109,7 +119,16 @@ export function ShortenPage({ loginOpen = false }) {
               </button>
             </div>
           )}
-          {copy === 'failed' && <p className="hint">Não deu para copiar. Selecione o link e copie.</p>}
+          {copy === 'failed' ? (
+            <p className="hint">Não deu para copiar. Selecione o link e copie.</p>
+          ) : (
+            shortUrl &&
+            longLength > shortUrl.length && (
+              <p className="hint">
+                De {longLength} para {shortUrl.length} caracteres.
+              </p>
+            )
+          )}
         </div>
         <footer>
           <a href="/admin" onClick={openAdmin}>

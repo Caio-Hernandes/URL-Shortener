@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import express, { Router } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import { AppError } from './lib/app-error.js';
 
 /** Entrega as páginas compiladas do React (Frontend/dist). */
 export function createFrontendRoutes(dir: string) {
@@ -17,4 +18,18 @@ export function createFrontendRoutes(dir: string) {
     res.sendFile(join(dir, 'index.html'));
   });
   return router;
+}
+
+/** Link inexistente: quem abre no navegador recebe a página; os outros clientes, o JSON do errorHandler. */
+export function createLinkNotFoundPage(dir: string) {
+  return (err: unknown, req: Request, res: Response, next: NextFunction) => {
+    const isMissingLink =
+      err instanceof AppError && err.status === 404 && !req.path.startsWith('/api/');
+    // JSON vem primeiro porque o curl e outros aceitam qualquer formato.
+    if (!isMissingLink || req.accepts(['json', 'html']) !== 'html') {
+      next(err);
+      return;
+    }
+    res.status(404).vary('Accept').sendFile(join(dir, 'index.html'));
+  };
 }

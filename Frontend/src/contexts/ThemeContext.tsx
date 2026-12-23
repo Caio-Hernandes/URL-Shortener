@@ -16,9 +16,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    // Cor da barra do navegador no celular.
-    const background = getComputedStyle(document.documentElement).backgroundColor;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
+    updateBrowserColor();
   }, [theme]);
 
   // Acompanha o sistema enquanto a pessoa não escolher um tema.
@@ -42,6 +40,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }
 
   return <ThemeContext value={{ theme, toggleTheme }}>{children}</ThemeContext>;
+}
+
+/** Deixa a barra do navegador, no celular, da cor do fundo da página. */
+export async function updateBrowserColor() {
+  const root = document.documentElement;
+  await Promise.allSettled(root.getAnimations().map((transition) => transition.finished));
+  const background = getComputedStyle(root).backgroundColor;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
 }
 
 function savedTheme() {

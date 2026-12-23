@@ -59,3 +59,18 @@ it('links com código parecido com o de uma página abrem o destino', async () =
     expect([res.status, res.headers.location]).toEqual([302, originalUrl]);
   }
 });
+
+it('link inexistente mostra a página no navegador e JSON para os outros clientes', async () => {
+  const browser = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+  const page = await request(app).get('/naoexiste').set('Accept', browser);
+  expect([page.status, page.text]).toEqual([404, 'pagina']);
+
+  const json = { error: 'Link não encontrado.' };
+  const other = await request(app).get('/naoexiste').set('Accept', '*/*');
+  expect([other.status, other.body]).toEqual([404, json]);
+
+  const api = await request(app)
+    .get('/api/urls/naoexiste/stats')
+    .set({ Accept: browser, Authorization: 'Bearer x' });
+  expect([api.status, api.body]).toEqual([404, json]);
+});

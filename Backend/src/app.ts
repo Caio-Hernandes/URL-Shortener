@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import { errorHandler } from './error-handler.js';
-import { createFrontendRoutes } from './frontend.js';
+import { createFrontendRoutes, createLinkNotFoundPage } from './frontend.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { createRateLimiter } from './lib/rate-limiter.js';
 import type { Redis } from './lib/redis.js';
@@ -29,14 +29,24 @@ type AppDependencies = {
   recordAccess: RecordAccess;
   /** Dá acesso às rotas de administrador. */
   adminApiKey: string;
+  /** Proxies na frente do servidor: de quantos aceitar o IP do visitante (X-Forwarded-For). */
+  trustedProxies?: number | undefined;
   /** Pasta das páginas compiladas. Sem ela, a aplicação é só a API. */
   frontendDir?: string | undefined;
 };
 
 // Recebe as dependências prontas: os testes passam outro banco sem mudar o código.
 export function createApp(dependencies: AppDependencies) {
-  const { prisma, redis, baseUrl, createLimit, recordAccess, adminApiKey, frontendDir } =
-    dependencies;
+  const {
+    prisma,
+    redis,
+    baseUrl,
+    createLimit,
+    recordAccess,
+    adminApiKey,
+    trustedProxies = 0,
+    frontendDir,
+  } = dependencies;
   const service = createUrlService(createUrlRepository(prisma), createUrlCache(redis), baseUrl);
   const limitCreation = createRateLimiter(redis, { name: 'create', limit: createLimit });
 
@@ -46,6 +56,7 @@ export function createApp(dependencies: AppDependencies) {
   const limitLogin = createRateLimiter(redis, { name: 'login', limit: 5 });
 
   const app = express();
+  app.set('trust proxy', trustedProxies); // define o req.ip, usado no rate limit
   app.use(express.json());
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -56,6 +67,7 @@ export function createApp(dependencies: AppDependencies) {
   if (frontendDir) app.use(createFrontendRoutes(frontendDir)); // antes de GET /:code
   app.use(createUrlRoutes(createUrlController(service, recordAccess), limitCreation));
 
+  if (frontendDir) app.use(createLinkNotFoundPage(frontendDir));
   app.use(errorHandler); // precisa vir depois das rotas
   return app;
 }

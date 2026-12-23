@@ -1,0 +1,136 @@
+# A aplicação completa, para uma máquina de 1 GB.
+# As variáveis vêm do .env desta pasta (ver .env.example).
+name: url-shortener-prod # sem isto, dividiria contêineres e volumes com o compose.yaml
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging: # sem limite, os logs encheriam o disco
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
+x-database-url: &database-url postgres://shortener:${POSTGRES_PASSWORD:?}@postgres:5432/shortener
+
+# Só começam depois que as tabelas existem.
+x-after-migrate: &after-migrate
+  migrate:
+    condition: service_completed_successfully
+
+services:
+  # A única porta de entrada: HTTPS, compressão e repasse para o servidor.
+  caddy:
+    <<: *defaults
+    image: caddy:2-alpine
+    environment:
+      BASE_URL: ${BASE_URL:?}
+    ports:
+      - '80:80' # redireciona para HTTPS e valida o certificado
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificados: perdê-los obriga a pedir de novo, e há limite de pedidos
+    mem_limit: 64m
+
+  server:
+    <<: *defaults
+    build: .
+    image: url-shortener
+    init: true
+    depends_on: *after-migrate
+    environment:
+      BASE_URL: ${BASE_URL:?}
+      DATABASE_URL: *database-url
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?}
+      CREATE_LIMIT_PER_MINUTE: ${CREATE_LIMIT_PER_MINUTE:-20}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://shortener:${RABBITMQ_PASSWORD:?}@rabbitmq:5672
+      TRUSTED_PROXIES: 1 # o Caddy
+      NODE_OPTIONS: --max-old-space-size=128
+    mem_limit: 224m
+    stop_grace_period: 15s # o processo usa até 10 s para terminar o que está em andamento
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+
+  worker:
+    <<: *defaults
+    image: url-shortener
+    pull_policy: never # é a imagem construída pelo server
+    command: ['node', 'dist/worker.js']
+    init: true
+    depends_on: *after-migrate
+    environment:
+      DATABASE_URL: *database-url
+      RABBITMQ_URL: amqp://shortener:${RABBITMQ_PASSWORD:?}@rabbitmq:5672
+      NODE_OPTIONS: --max-old-space-size=96
+    mem_limit: 160m
+    stop_grace_period: 15s
+
+  # Roda uma vez a cada "up" e termina. Sem migration nova, não faz nada.
+  migrate:
+    build:
+      context: .
+      target: migrate
+    image: url-shortener-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: *database-url
+    mem_limit: 256m
+
+  postgres:
+    <<: *defaults
+    image: postgres:18-alpine
+    # Os padrões são para máquinas maiores. Servidor e worker abrem até 10 conexões cada.
+    command: >
+      postgres -c shared_buffers=64MB -c effective_cache_size=192MB
+      -c max_connections=30 -c max_parallel_workers_per_gather=0
+    environment:
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: shortener
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    mem_limit: 256m
+    stop_grace_period: 30s
+    healthcheck:
+      # Por rede: na primeira vez, o banco abre só o socket local enquanto ainda se prepara.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'shortener']
+      interval: 5s
+      retries: 15
+
+  redis:
+    <<: *defaults
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 32mb --maxmemory-policy allkeys-lru
+    mem_limit: 64m
+
+  rabbitmq:
+    <<: *defaults
+    image: rabbitmq:4-alpine # sem o painel, que gasta memória
+    hostname: rabbitmq # os dados ficam ligados a este nome
+    environment:
+      RABBITMQ_DEFAULT_USER: shortener
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+      # Sem espera ativa: a máquina tem uma cota de CPU, e ela não deve ser gasta à toa.
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: +sbwt none +sbwtdcpu none +sbwtdio none
+    configs:
+      - source: rabbitmq
+        target: /etc/rabbitmq/conf.d/90-limits.conf
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    mem_limit: 256m
+
+configs:
+  rabbitmq:
+    content: |
+      # Acima disto, o RabbitMQ para de receber até esvaziar, em vez de ser morto pelo sistema.
+      vm_memory_high_watermark.absolute = 180MB
+      disk_free_limit.absolute = 500MB
+
+volumes:
+  postgres_data: # os links: o único dado que não dá para recriar
+  rabbitmq_data:
+  caddy_data:

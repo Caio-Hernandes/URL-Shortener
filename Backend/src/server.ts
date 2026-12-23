@@ -9,8 +9,16 @@ import { createAccessPublisher } from './modules/analytics/access-publisher.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-const { port, baseUrl, databaseUrl, redisUrl, rabbitUrl, createLimit, adminApiKey } =
-  loadServerConfig();
+const {
+  port,
+  baseUrl,
+  databaseUrl,
+  redisUrl,
+  rabbitUrl,
+  createLimit,
+  adminApiKey,
+  trustedProxies,
+} = loadServerConfig();
 // O mesmo caminho vale para src/ e dist/. Em desenvolvimento, quem entrega as páginas é o Vite.
 const frontendDir = fileURLToPath(new URL('../../Frontend/dist', import.meta.url));
 const prisma = createPrisma(databaseUrl);
@@ -24,6 +32,7 @@ const app = createApp({
   createLimit,
   recordAccess: publisher.recordAccess,
   adminApiKey,
+  trustedProxies,
   frontendDir: existsSync(frontendDir) ? frontendDir : undefined,
 });
 
