@@ -1,0 +1,403 @@
+:root {
+  --background: #f3eee3;
+  --surface: #e0d6c2; /* campos */
+  --text: #111111;
+  --muted: #5f594d;
+  --line: #d8d0bf;
+  --highlight: #d8d0bf; /* dia apontado no gráfico */
+  --accent: #cb0023;
+  --accent-hover: #a3001c;
+  --on-accent: #f3eee3;
+  --error: #cb0023;
+  --chart: #cb0023;
+
+  color-scheme: light;
+  background: var(--background);
+  color: var(--text);
+  font-family: 'Archivo Variable', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+/* O vermelho da marca não é legível em texto sobre o preto: erros e gráfico usam tons mais claros. */
+:root[data-theme='dark'] {
+  --background: #111111;
+  --surface: #302c27;
+  --text: #f3eee3;
+  --muted: #a8a192;
+  --line: #38342d;
+  --highlight: #2b2823;
+  --error: #ff6173;
+  --chart: #e8213f;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  padding: 1.5rem;
+}
+
+input,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 1.5rem;
+}
+
+.logo {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* A margem negativa dá uma área de toque de 44 px sem empurrar o resto da página. */
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.625rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* Página de encurtar */
+
+.shorten {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1.25rem, 4vw, 3rem);
+}
+
+/* A largura das letras conta a ideia do site: a primeira linha é esticada, a segunda, espremida. */
+.shorten h1 {
+  margin: clamp(2rem, 5vh, 3.5rem) 0 0;
+  font-size: min(14.4vw, 11.5rem);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+}
+
+.shorten h1 span {
+  display: block;
+}
+
+.shorten .wide {
+  margin-left: -0.07em; /* alinha o "L" com o campo */
+  font-stretch: 125%;
+}
+
+.shorten .narrow {
+  font-stretch: 62%;
+  letter-spacing: 0;
+}
+
+.shorten form {
+  margin-top: clamp(2rem, 6vh, 3.5rem);
+}
+
+.entry label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.entry .field {
+  display: flex;
+}
+
+.entry input {
+  flex: 1;
+  min-width: 0;
+  height: 4rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  font-size: 1.25rem;
+}
+
+.entry input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* O cursor já mostra o foco. O outline transparente aparece no alto contraste do Windows. */
+.entry input:focus-visible {
+  outline-color: transparent;
+}
+
+:is(.entry, .result) button {
+  height: 4rem;
+  padding: 0 2rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 1.25rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:is(.entry, .result) button:hover {
+  background: var(--accent-hover);
+}
+
+:is(.entry, .result) button:disabled {
+  background: var(--muted);
+  color: var(--background);
+  cursor: progress;
+}
+
+.entry button {
+  min-width: 11rem;
+}
+
+/* O vermelho já é a cor do botão, então o erro também leva um símbolo. */
+.error {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0.75rem 0 0;
+  color: var(--error);
+  font-weight: 600;
+}
+
+.error::before {
+  content: '!' / '';
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--error);
+  color: var(--background);
+  text-align: center;
+}
+
+.shorten .result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  background: var(--text);
+  color: var(--background);
+}
+
+.shorten .result a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.5rem, 3.4vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.15;
+  font-stretch: 75%;
+  text-decoration-thickness: 2px;
+  animation: squeeze 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.shorten .result button {
+  flex: none;
+  min-width: 9rem;
+  background: var(--background);
+  color: var(--text);
+}
+
+.shorten .result button:hover {
+  background: var(--surface);
+}
+
+.shorten .result :focus-visible {
+  outline-color: var(--background);
+}
+
+.shorten .hint {
+  margin: 0.75rem 0 0;
+}
+
+.shorten footer {
+  margin-top: auto;
+  padding-top: 3rem;
+  font-size: 0.9375rem;
+}
+
+.shorten footer a {
+  color: var(--muted);
+}
+
+/* Popup de senha */
+
+.login {
+  width: min(28rem, calc(100vw - 2.5rem));
+  padding: 0;
+  border: 1px solid var(--muted);
+  background: var(--background);
+  color: var(--text);
+}
+
+.login::backdrop {
+  background: rgb(17 17 17 / 0.6);
+}
+
+.login form {
+  padding: 1.5rem;
+}
+
+.login h2 {
+  margin: 0 0 1.5rem;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.login .entry button {
+  min-width: 8rem;
+  padding: 0 1rem;
+}
+
+.login .close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* O link curto chega esticado e encolhe. */
+@keyframes squeeze {
+  from {
+    font-stretch: 125%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shorten .result a {
+    animation: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .entry .field,
+  .shorten .result {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .entry .field {
+    gap: 0.75rem;
+  }
+
+  .entry button,
+  .shorten .result button {
+    min-width: 0;
+    padding: 0 1rem;
+  }
+
+  .entry input {
+    flex: none;
+    font-size: 1.125rem;
+  }
+}
+
+/* No desktop a frase fica em uma linha: o campo ocupa a coluna de "Link longo"
+   e o link curto aparece na coluna de "fica curto.". */
+@media (min-width: 64rem) {
+  .shorten {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: 1fr auto auto 1.3fr;
+    column-gap: 1.75vw;
+    justify-content: start;
+    max-width: none;
+    padding: 2rem 4vw 1.5rem;
+  }
+
+  .shorten .top {
+    grid-area: 1 / 1 / 2 / 3;
+    align-self: start;
+  }
+
+  .shorten h1 {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-area: 2 / 1 / 3 / 3;
+    margin-top: 0;
+    font-size: 9.4vw;
+    white-space: nowrap;
+  }
+
+  /* Só o título define a largura das colunas. */
+  .shorten form,
+  .shorten .output {
+    contain: inline-size;
+    height: 6rem; /* fixa, para o título não se mover quando surge um erro ou resultado */
+    margin-top: 2.5rem;
+  }
+
+  .shorten form {
+    grid-area: 3 / 1;
+  }
+
+  .shorten .output {
+    grid-area: 3 / 2;
+    padding-top: 2rem; /* altura do rótulo, para alinhar com o campo */
+  }
+
+  .shorten .result {
+    gap: 1rem;
+    min-height: 4rem;
+    margin-top: 0;
+    padding: 0.25rem 0.5rem 0.25rem 1.25rem;
+  }
+
+  .shorten .result a {
+    font-size: clamp(1.125rem, 1.6vw, 1.625rem);
+  }
+
+  .shorten .result button {
+    min-width: 7rem;
+    height: 3rem;
+    padding: 0 1rem;
+    font-size: 1.125rem;
+  }
+
+  .shorten footer {
+    grid-area: 4 / 1;
+    align-self: end;
+  }
+}

@@ -18,7 +18,7 @@ export function createAuthRoutes({ auth, requireAdmin, limitLogin, baseUrl }: De
 
   // Entrar: troca a chave por uma sessão temporária.
   router.post('/api/admin/session', limitLogin, (req: Request, res: Response) => {
-    if (!auth.isValidKey(req.body?.key)) throw new AppError(401, 'Chave inválida.');
+    if (!auth.isValidKey(req.body?.key)) throw new AppError(401, 'Senha inválida.');
     res
       .cookie(SESSION_COOKIE, auth.createSession(), { ...cookieOptions, maxAge: SESSION_DURATION_MS })
       .sendStatus(204);

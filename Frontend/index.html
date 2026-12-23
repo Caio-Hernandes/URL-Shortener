@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f3eee3" />
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
+    <title>Encurtador de links</title>
+    <script>
+      // Antes da primeira pintura, para a página não piscar na cor errada. Depois, ThemeContext.tsx assume.
+      let theme = null;
+      try {
+        theme = localStorage.getItem('theme');
+      } catch {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.dataset.theme = theme;
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

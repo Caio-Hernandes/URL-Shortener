@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { loadServerConfig } from './config.js';
 import { createPrisma } from './lib/database.js';
@@ -9,6 +11,8 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const { port, baseUrl, databaseUrl, redisUrl, rabbitUrl, createLimit, adminApiKey } =
   loadServerConfig();
+// O mesmo caminho vale para src/ e dist/. Em desenvolvimento, quem entrega as páginas é o Vite.
+const frontendDir = fileURLToPath(new URL('../../Frontend/dist', import.meta.url));
 const prisma = createPrisma(databaseUrl);
 const redis = createRedis(redisUrl);
 const rabbit = createRabbit(rabbitUrl);
@@ -20,6 +24,7 @@ const app = createApp({
   createLimit,
   recordAccess: publisher.recordAccess,
   adminApiKey,
+  frontendDir: existsSync(frontendDir) ? frontendDir : undefined,
 });
 
 const server = app.listen(port, (err) => {

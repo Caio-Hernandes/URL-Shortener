@@ -16,6 +16,16 @@ npm run dev          # servidor
 npm run dev:worker   # worker de analytics, em outro terminal
 ```
 
+Páginas, em outro terminal:
+
+```sh
+cd Frontend
+npm install
+npm run dev          # http://localhost:5173 (encurtar) e http://localhost:5173/admin
+```
+
+Em desenvolvimento, o Vite entrega as páginas e repassa `/api` para o servidor. Em produção, o próprio servidor entrega as páginas compiladas (`npm run build`), se `Frontend/dist` existir quando ele iniciar.
+
 `npm test` roda todos os testes (ver [Testes e CI](#testes-e-ci)).
 
 | Método | Rota | Resposta |
@@ -51,7 +61,7 @@ Integração e E2E precisam do Docker aberto: o Testcontainers sobe os serviços
 
 O E2E cobre o que os outros não alcançam: o caminho completo até as estatísticas, a queda do worker e o encerramento gracioso. Este último é pulado no Windows, que não tem `SIGTERM`.
 
-A pipeline (`.github/workflows/ci.yml`, GitHub Actions) roda a cada push na `main` e em pull requests, com três jobs em paralelo: tipos, build e unitários; integração; E2E.
+A pipeline (`.github/workflows/ci.yml`, GitHub Actions) roda a cada push na `main` e em pull requests, com quatro jobs em paralelo: tipos e build do frontend; tipos, build e unitários do backend; integração; E2E.
 
 ## Arquitetura
 
@@ -268,3 +278,15 @@ O dashboard roda no navegador, onde qualquer código pode ser lido, então a cha
 A sessão é `<vencimento>.<assinatura>`, assinada com HMAC-SHA256. É a ideia de um JWT, sem os campos que um único administrador não usaria. Não há tabela de usuários nem consulta ao banco para validá-la. O custo: não dá para encerrar uma sessão específica antes do vencimento; trocar `ADMIN_API_KEY` e reiniciar o servidor encerra todas.
 
 O login aceita 5 tentativas por minuto por IP.
+
+### Frontend
+
+React com Vite: `/` encurta um link e `/admin` mostra o dashboard: totais, acessos e links criados por dia, rankings, origens, aparelhos e a lista de links. A senha é pedida em um popup sobre a página de encurtar. São duas páginas, então não há biblioteca de rotas.
+
+**Gráficos sem biblioteca:** são colunas em HTML e CSS. Uma biblioteca pesaria mais que o resto da página para desenhar retângulos. Acessos e links criados têm escalas muito diferentes, então são dois gráficos com os mesmos dias, e não um gráfico com dois eixos, que sugeriria uma relação inexistente. Os mesmos números estão em uma tabela, para leitores de tela.
+
+**Uma requisição por informação:** o dashboard faz seis ao mesmo tempo a cada troca de período. Só a última troca vale, e os números antigos ficam na tela até os novos chegarem. O custo: se uma falhar, nenhuma parte é atualizada.
+
+**Tema claro e escuro:** segue o sistema até a pessoa escolher no botão; a escolha fica no `localStorage`. O `ThemeContext` guarda o tema e o CSS troca as cores por variáveis, sem redesenhar componentes. Um script curto no `index.html` aplica o tema antes da primeira pintura, para a página não piscar na cor errada. O vermelho da marca tem contraste de só 3,2 sobre o preto, então erros e gráfico usam tons mais claros no tema escuro.
+
+**Páginas e links no mesmo endereço:** `GET /:code` captura qualquer caminho de um nível, então `/admin` é declarada antes. Só isso não bastava: o Express ignora maiúsculas nas rotas, e o link de número 472.179 recebe o código `ADMiN`. Quem o abrisse cairia no painel. As rotas das páginas diferenciam maiúsculas, e um teste cobre esse caso.
